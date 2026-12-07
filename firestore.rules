@@ -1,0 +1,24 @@
+rules_version = '2';
+// SSN Stat Tracker security rules.
+// Paste this into Firebase console → Firestore Database → Rules → Publish.
+// Replace you@example.com with the same admin email(s) you put in config.js (all lowercase).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null && request.auth.token.email_verified == true; }
+    function isAdmin() { return signedIn() && request.auth.token.email.lower() in ['you@example.com']; }
+    function isStaff() { return isAdmin() || (signedIn() && exists(/databases/$(database)/documents/staff/$(request.auth.token.email.lower()))); }
+
+    // Everyone (fans, parents, your stream computer) can read stats, schedules, rosters and graphics.
+    // Only staff can change them.
+    match /teams/{id}      { allow read: if true; allow write: if isStaff(); }
+    match /games/{id}      { allow read: if true; allow write: if isStaff(); }
+    match /config/{id}     { allow read: if true; allow write: if isStaff(); }
+    match /logos/{id}      { allow read: if true; allow write: if isStaff(); }
+    match /assets/{id}     { allow read: if true; allow write: if isStaff(); }
+    match /assetparts/{id} { allow read: if true; allow write: if isStaff(); }
+
+    // The staff list: signed-in people can check it, only admins can change it.
+    match /staff/{email}   { allow read: if signedIn(); allow write: if isAdmin(); }
+  }
+}
