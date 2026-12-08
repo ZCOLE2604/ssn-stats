@@ -358,6 +358,8 @@ async function startCloud() {
     }, err => { SYNC.state = 'off'; SYNC.lastErr = err && err.code; syncBadge(); });
   });
 }
+window.addEventListener('online', () => { if (SYNC.cloud) { if (SYNC.state === 'off') SYNC.state = 'busy'; syncBadge(); flush(); } });
+window.addEventListener('offline', () => { if (SYNC.cloud) { SYNC.state = 'off'; syncBadge(); } });
 function softRender() {
   const ae = document.activeElement;
   if ($('#ov') || (ae && /INPUT|SELECT|TEXTAREA/.test(ae.tagName))) { SYNC.pendingRender = true; return; }
@@ -468,7 +470,7 @@ const isAdminEmail = e => !!e && (FBC.admins || []).map(lower).includes(lower(e)
 if (FB.on) {
   firebase.initializeApp(FBC.firebase);
   FB.fs = firebase.firestore(); FB.auth = firebase.auth();
-  window.SSN_DB = async () => { try { await FB.fs.enablePersistence({ synchronizeTabs: true }); } catch (e) { } return { doc: p => FB.fs.doc(p), collection: c => FB.fs.collection(c) }; };
+  window.SSN_DB = async () => { try { await FB.fs.enablePersistence({ synchronizeTabs: true }); } catch (e) { } return { doc: p => FB.fs.doc(p), collection: c => ({ onSnapshot: (cb, err) => FB.fs.collection(c).onSnapshot({ includeMetadataChanges: true }, cb, err) }) }; };
   FB.auth.onAuthStateChanged(async u => {
     FB.user = u; FB.admin = !!(u && u.emailVerified !== false && isAdminEmail(u.email)); FB.staff = FB.admin;
     if (u && !FB.admin) { try { FB.staff = (await FB.fs.doc('staff/' + lower(u.email)).get()).exists; } catch (e) { FB.staff = false; } }
