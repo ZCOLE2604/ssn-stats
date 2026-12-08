@@ -614,7 +614,7 @@ function fireStat(key, pid) { const g = curGame(); const s = KN[kindOf(g)].stats
 A.clearsel = () => { UI.sel = null; UI.pend = null; render(); };
 A.clk = () => {
   const g = curGame(); if (!g || !g.cur.clk) return; const c = g.cur.clk;
-  if (c.run) { c.s = clockNow(g); c.run = false; } else { if (c.s <= 0) return toast('Clock is at 0:00. Go to the next period.'); c.at = Date.now(); c.run = true; }
+  if (c.run) { c.s = clockNow(g); c.run = false; } else { if (c.s <= 0) return toast('Clock is at 0:00. Go to the next period.'); c.at = Date.now(); c.run = true; if (g.status === 'sched') g.status = 'live'; }
   saveGame(g); render();
 };
 A.clkadj = () => { const g = curGame(); const s = Math.round(clockNow(g) || 0); openModal({ type: 'clk', mm: Math.floor(s / 60), ss: s % 60, per: g.cur.per }); };
@@ -728,7 +728,7 @@ function renderPickGame() {
   return `<h1>Live game · ${esc(sp.name)}</h1><div class="grid g2"><section class="panel"><h3>Start or resume</h3>${upcoming.length ? upcoming.map(g => `<div class="kv" style="align-items:center;padding:8px 0;border-bottom:1px solid var(--line)"><span>${esc(fmtDate(g.date))} · ${g.ha === 'A' ? 'at' : g.ha === 'N' ? 'vs (N)' : 'vs'} <b style="color:var(--ink)">${esc(g.opp || 'TBD')}</b> ${g.status === 'live' ? '<span class="tag red">LIVE</span>' : ''}</span><button class="btn sm red" data-a="startGame" data-id="${g.id}">${g.status === 'live' ? 'Resume' : 'Start'}</button></div>`).join('') : '<div class="empty small">No scheduled games. Add one on the right or in Schedule.</div>'}</section>
   <section class="panel"><h3>Quick new game</h3>${gameForm({ date: todayStr(), ha: 'H' }, 'qg')}<div class="row" style="margin-top:12px"><button class="btn red" data-a="quickGame">Create & start</button></div></section></div>`;
 }
-A.startGame = d => { const g = DB.games[d.id]; const K = KN[kindOf(g)]; UI.gameId = g.id; UI.sel = null; UI.pend = null; UI.view = 'live'; saveUI(); if (K.onStart && K.onStart(g)) return; render(); };
+A.startGame = d => { const g = DB.games[d.id]; const K = KN[kindOf(g)]; UI.gameId = g.id; if (g.status === 'sched' && (!g.date || g.date <= todayStr())) { g.status = 'live'; saveGame(g); } UI.sel = null; UI.pend = null; UI.view = 'live'; saveUI(); if (K.onStart && K.onStart(g)) return; render(); };
 A.quickGame = () => { const f = readForm('qg'); if (!f.opp) return toast('Enter the opponent'); const g = newGame(teamId(), f); DB.games[g.id] = g; saveGame(g); A.startGame({ id: g.id }); };
 function gameForm(g, pre) {
   return `<div class="grid g2" style="gap:10px"><label>Opponent<input id="${pre}_opp" value="${esc(g.opp || '')}" placeholder="e.g. Idalou"></label><label>Date<input type="date" id="${pre}_date" value="${esc(g.date || '')}"></label><label>Time<input type="time" id="${pre}_time" value="${esc(g.time || '')}"></label><label>Site<select id="${pre}_ha">${[['H', 'Home'], ['A', 'Away'], ['N', 'Neutral']].map(([v, l]) => `<option value="${v}" ${g.ha === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label>Venue<input id="${pre}_venue" value="${esc(g.venue || '')}" placeholder="Optional"></label><label>Playoff round<input id="${pre}_round" value="${esc(g.round || '')}" placeholder="e.g. Bi-District"></label></div><label class="row" style="margin-top:10px;color:var(--ink)"><input type="checkbox" id="${pre}_dist" ${g.dist ? 'checked' : ''}> District game</label>`;
@@ -760,7 +760,7 @@ document.addEventListener('keydown', e => {
 setInterval(() => {
   const g = curGame(); if (!g || !g.cur.clk) return;
   const v = mmss(clockNow(g)); document.querySelectorAll('[data-clock]').forEach(el => { if (el.textContent !== v) el.textContent = v; });
-  if (g.cur.clk.run && clockNow(g) <= 0) { g.cur.clk.s = 0; g.cur.clk.run = false; saveGame(g); render(); }
+  if (g.cur.clk.run && clockNow(g) <= 0 && !UI.bugStream) { g.cur.clk.s = 0; g.cur.clk.run = false; saveGame(g); render(); }
 }, 250);
 
 /* ===== BASKETBALL ===== */
@@ -2190,13 +2190,14 @@ function bugDesign() {
 let BUGD = null, BUGSRC; const BD = () => { if (!BUGD || BUGSRC !== DB.config.bug) { BUGD = bugDesign(); BUGSRC = DB.config.bug; } return BUGD; };
 function bugSave() { DB.config.bug = clone(BD()); BUGSRC = DB.config.bug; saveCfg(); }
 const BUG_BG = { green: '#00b140', blue: '#0047bb', magenta: '#ff00ff', black: '#000000', clear: 'transparent' };
-const bugBgColor = d => d.bg === 'custom' ? d.bgCustom : (BUG_BG[d.bg] ?? '#00b140');
+const bugBgColor = d => (window.SSN_BGOVER && window.SSN_BGOVER(d)) || (d.bg === 'custom' ? d.bgCustom : (BUG_BG[d.bg] ?? '#00b140'));
 const abbr = s => { s = (s || 'OPP').replace(/[^A-Za-z ]/g, '').trim(); return (s.length <= 10 ? s : s.split(' ')[0]).toUpperCase(); };
 
 const oppKey = n => 'opp-' + String(n || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const logoFor = key => { const l = DB.logos[key]; return l && l.data ? l.data : null; };
 /* data for the bug: from a game, or a sample per sport */
 function bugGamePick() {
+  if (window.SSN_STREAMPICK && UI.bugStream) return window.SSN_STREAMPICK();
   const g = curGame(); if (g && sportOf(g) === UI.sport) return g;
   const gs = gamesFor(teamId()).filter(x => !x.sum && x.status === 'live'); if (gs.length) return gs[gs.length - 1];
   return null;
@@ -2264,7 +2265,7 @@ A.bugedit = () => { UI.bug = false; UI.view = 'bug'; saveUI(); render(); };
 /* designer tab */
 function vBug() {
   const d = BD(); const g = bugGamePick(); const x = bugData(g, d);
-  const modeSw = `<div class="opts" style="margin-bottom:12px">${[['build', 'Scorebug builder'], ['free', 'Custom overlay (upload & drag)']].map(([v, l]) => `<button class="opt" data-a="bugmode" data-v="${v}" aria-pressed="${(d.mode || 'build') === v}">${l}</button>`).join('')}</div>`;
+  const modeSw = `${window.SSN_BUG_EXTRA ? window.SSN_BUG_EXTRA() : ''}<div class="opts" style="margin-bottom:12px">${[['build', 'Scorebug builder'], ['free', 'Custom overlay (upload & drag)']].map(([v, l]) => `<button class="opt" data-a="bugmode" data-v="${v}" aria-pressed="${(d.mode || 'build') === v}">${l}</button>`).join('')}</div>`;
   if (d.mode === 'free') return `<div class="row" style="justify-content:space-between"><h1>Scorebug designer</h1><button class="btn red" data-a="bug">Show full-screen scorebug</button></div>${modeSw}${vBugFree(d, g, x)}`;
   const chk = (path, lab) => `<label class="row" style="color:var(--ink);gap:8px;margin:4px 0"><input type="checkbox" data-bug="${path}" ${getP(d, path) ? 'checked' : ''}> ${lab}</label>`;
   const rng = (path, lab, min, max, step = 1, unit = 'px') => `<label>${lab} <b data-bugv="${path}">${getP(d, path)}${unit}</b><input type="range" data-bug="${path}" data-unit="${unit}" min="${min}" max="${max}" step="${step}" value="${getP(d, path)}" style="min-height:40px;padding:0;background:none;border:0"></label>`;
@@ -2666,7 +2667,7 @@ function bugBody(d, x) {
 }
 function renderBug() {
   const w = $('#bugwrap'); if (!UI.bug) { if (w.innerHTML) w.innerHTML = ''; return; }
-  const d = BD(); ensureBugFont(d.font); const g = bugGamePick(); const x = bugData(g, d); const A = animCfg(d);
+  const d = BD(); ensureBugFont(d.font); const g = bugGamePick(); if (UI.bugStream && !g) { w.innerHTML = `<div id="bug" style="background:${bugBgColor(d)}"></div>`; return; } const x = bugData(g, d); const A = animCfg(d);
   const fresh = !$('#bugRoot');
   if (fresh) w.innerHTML = `<div id="bug"><div id="bugRoot" style="position:absolute;inset:0"></div><div id="bugLayer"></div></div><div class="bugx row"><button class="btn sm" data-a="bugtoggle" id="bugTog"></button><button class="btn sm" data-a="bugbg" id="bugBgBtn"></button><button class="btn sm" data-a="bugedit">Edit design</button><button class="btn sm red" data-a="bugx">Exit scorebug</button></div>`;
   $('#bug').style.background = bugBgColor(d);
@@ -3235,11 +3236,54 @@ A.printbox = d => {
   saveFile(fileSafe(`SSN ${SPORTS[sp].short} box ${g.date} ${g.opp}`) + '.html', html, 'text/html');
 };
 
+/* ===== GITHUB VERSION: direct scorebug links for vMix / OBS =====
+   <site>/#scorebug-gbb  (sport code)   optional: -jv / -fr  and  -clear / -green / -blue / -magenta / -black
+   Shows only the scorebug, follows that sport's live game, never needs a sign-in. */
+const STREAM_BG = ['clear', 'green', 'blue', 'magenta', 'black'];
+function streamParse() {
+  const m = (location.hash || '').match(/^#scorebug-([a-z]+)((?:-[a-z]+)*)$/); if (!m || !SPORTS[m[1]]) return null;
+  const opts = m[2].split('-').filter(Boolean);
+  return { sp: m[1], lv: opts.includes('jv') ? 'JV' : opts.includes('fr') ? 'FR' : 'V', bg: opts.find(o => STREAM_BG.includes(o)) || null };
+}
+function streamApply() {
+  const s = streamParse(); const root = document.documentElement;
+  if (!s) { if (UI.bugStream) { UI.bugStream = null; UI.bug = false; root.classList.remove('streamMode'); root.style.background = ''; document.body.style.background = ''; } return false; }
+  UI.bugStream = s.sp; UI.sport = s.sp; UI.level = s.lv; UI.season = curSeason(); UI.bug = true; UI.bugHidden = false; UI.streamBg = s.bg;
+  root.classList.add('streamMode');
+  if (!document.getElementById('streamCss')) { const st = document.createElement('style'); st.id = 'streamCss'; st.textContent = 'html.streamMode header.top,html.streamMode main,html.streamMode #toast,html.streamMode #modal,html.streamMode .bugx{display:none!important}html.streamMode,html.streamMode body{overflow:hidden}html.streamMode #bug{cursor:none}'; document.head.appendChild(st); }
+  const clear = (s.bg || BD().bg) === 'clear'; root.style.background = clear ? 'transparent' : ''; document.body.style.background = clear ? 'transparent' : '';
+  return true;
+}
+window.SSN_BOOT = () => { if (streamApply()) { ANIM.gid = null; } };
+window.addEventListener('hashchange', () => { streamApply(); ANIM.gid = null; const r = $('#bugRoot'); if (r) r.innerHTML = ''; render(); });
+/* the live game for that sport (most recently updated); after it ends, it stays up as FINAL for the rest of the day */
+window.SSN_STREAMPICK = () => {
+  const gs = Object.values(DB.games).filter(g => !g.del && !g.sum && g.team === teamId(UI.bugStream, UI.level, curSeason()));
+  const live = gs.filter(g => g.status === 'live').sort((a, b) => (b.u || 0) - (a.u || 0))[0];
+  const g = live || gs.filter(g => g.status === 'final' && g.date === todayStr()).sort((a, b) => (b.u || 0) - (a.u || 0))[0] || null;
+  UI.gameId = g ? g.id : null; return g;
+};
+/* stream background override from the link */
+window.SSN_BGOVER = () => UI.bugStream && UI.streamBg ? BUG_BG[UI.streamBg] : null;
+/* links panel on the Scorebug tab */
+window.SSN_BUG_EXTRA = () => {
+  const base = location.href.split('#')[0]; const sp = UI.sport; const lv = UI.level !== 'V' ? '-' + UI.level.toLowerCase() : '';
+  const bg = UI.streamLinkBg || 'clear'; const link = `${base}#scorebug-${sp}${lv}${bg ? '-' + bg : ''}`;
+  return `<section class="panel" style="margin-bottom:14px;border-left:6px solid var(--red)"><h3>Scorebug link for vMix / OBS</h3>
+  <p class="small muted" style="margin-top:-4px">Add this as a <b>Web Browser</b> input in vMix (or a <b>Browser</b> source in OBS) at 1920×1080. It shows only the scorebug, follows the live ${esc(SPORTS[sp].name)} ${esc(LEVELS[UI.level])} game by itself, and needs no sign-in.</p>
+  <div class="row" style="flex-wrap:nowrap"><input id="streamLink" readonly value="${esc(link)}" style="flex:1;font-size:14px"><button class="btn red" data-a="streamcopy">Copy</button></div>
+  <div class="fl">Background in the link</div><div class="opts">${[['clear', 'Transparent (best for vMix/OBS)'], ['green', 'Green'], ['blue', 'Blue'], ['magenta', 'Magenta'], ['black', 'Black'], ['', 'Use design setting']].map(([v, l]) => `<button class="opt" data-a="streambg" data-v="${v}" aria-pressed="${bg === v}">${l}</button>`).join('')}</div>
+  <p class="small muted">Switch the sport (and level) at the top of the page to get that sport's link. Changes to your design show up on the stream automatically.</p></section>`;
+};
+A.streamcopy = () => { const el = $('#streamLink'); if (el) { el.select(); copyText(el.value); } };
+A.streambg = d => { UI.streamLinkBg = d.v; render(); };
+
 /* ===== INIT ===== */
 (function init() {
   const th = LS.get('ssntheme'); document.documentElement.dataset.app = th === 'light' ? 'light' : 'dark';
   loadLocal();
   if (!SPORTS[UI.sport]) UI.sport = 'gbb';
+  if (window.SSN_BOOT) window.SSN_BOOT();
   render();
   startCloud();
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !M) render(); });
