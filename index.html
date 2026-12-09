@@ -468,7 +468,7 @@ function newGame(tid, f = {}) {
    Uses the Firebase "compat" SDK loaded in index.html and the settings in config.js. */
 const FBC = window.SSN_CONFIG || {};
 const FB = { on: !!(window.firebase && FBC.firebase && FBC.firebase.apiKey), fs: null, auth: null, user: null, staff: false, admin: false, known: false, staffList: null };
-const STAFF_TABS = ['live', 'roster', 'settings', 'bug'];
+const STAFF_TABS = ['live', 'roster', 'settings', 'bug', 'help'];
 const lower = s => String(s || '').trim().toLowerCase();
 const isAdminEmail = e => !!e && (FBC.admins || []).map(lower).includes(lower(e));
 if (FB.on) {
