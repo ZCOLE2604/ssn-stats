@@ -415,10 +415,13 @@ document.addEventListener('click', e => {
   const t = e.target.closest('[data-a]'); if (!t) return;
   const fn = A[t.dataset.a]; if (!fn) return;
   if (t.tagName === 'A' && t.getAttribute('href') === '#') e.preventDefault();
+  if (window.SSN_ACTGUARD && !window.SSN_ACTGUARD(t.dataset.a, t)) return;
   try { fn(t.dataset, t, e); } catch (err) { console.error(err); toast('Something went wrong: ' + err.message); }
 });
 document.addEventListener('change', e => {
-  const t = e.target.closest('[data-c]'); if (!t) return; const fn = A[t.dataset.c]; if (fn) fn(t.dataset, t, e);
+  const t = e.target.closest('[data-c]'); if (!t) return; const fn = A[t.dataset.c]; if (!fn) return;
+  if (window.SSN_ACTGUARD && !window.SSN_ACTGUARD(t.dataset.c, t)) return;
+  fn(t.dataset, t, e);
 });
 // prevent double-tap zoom on the live screen (iOS ignores user-scalable in some cases)
 let lastTouch = 0;
@@ -483,6 +486,7 @@ if (FB.on) {
     logAuth(u);
     if (FB.staff && SYNC.dirty.size) flush();
     if (window.SSN_AUTHCHG) window.SSN_AUTHCHG();
+    if (window.SSN_AUTHCHG_FB) window.SSN_AUTHCHG_FB();
     render();
   });
   /* only staff can change anything; for everyone else, put back what the shared database has */
@@ -611,6 +615,37 @@ if (FB.on) {
     try { const s = await FB.fs.collection('log').where('t', '<', Date.now() - 90 * 864e5).get(); let n = 0; for (const d of s.docs) { await FB.fs.doc('log/' + d.id).delete(); n++; } toast(n ? 'Deleted ' + n + ' old entries' : 'No entries older than 90 days'); } catch (e) { toast('Could not delete: ' + (e.code || e.message)); }
   } });
   window.SSN_NAVX = () => [['log', 'Log']];
+  /* ===== visitor notices: explain staff-only buttons instead of silently undoing ===== */
+  const STAFF_ACTS = {
+    'start or resume a game': 'startGame resume quickGame unlock unlockBox final',
+    'change the schedule': 'gadd gdel gedit gsave gpaste',
+    'import Hudl reports': 'hudl hudlback hudlfile hudlgo hudlmap hudlparse hudlpm hudlsheet hudltarget importjson',
+    'add or remove school years': 'addSeason addSeasonGo rmSeason rmSeasonGo',
+    'edit rosters': 'padd pedit pdel psave rpaste rsave',
+    'change logos or the scorebug': 'logoup logodel tlogoup tlogonew tlogodel ffovup ffovdel ffovsel ffovfit ffaddtext ffset ffreset ffpick bugset bugreset bugpreset bugmode bugedit bugmv bugbg animset animintro',
+    'change settings': 'lvl rreset',
+    'keep stats': 'undo redo edsave edev clk clkadj clksave clkzero nextper'
+  };
+  const ACT_WHAT = {}; Object.entries(STAFF_ACTS).forEach(([w, l]) => l.split(' ').forEach(a => ACT_WHAT[a] = w));
+  window.SSN_ACTGUARD = (name, el) => {
+    if (FB.staff) return true;
+    let what = ACT_WHAT[name];
+    if (name === 'season' && el && el.value === '__add') { el.value = UI.season; what = 'add or remove school years'; }
+    if (!what) return true;
+    if (FB.user) logAct({ act: 'Visitor tried to ' + what, what: deviceName(), cat: 'auth' });
+    openModal({ type: 'staffonly', what });
+    return false;
+  };
+  MODALS.staffonly = m => `<div style="display:flex;gap:14px;align-items:flex-start"><div style="flex:none;width:44px;height:44px;border-radius:50%;background:var(--red);color:#fff;display:grid;place-items:center;"><svg width="20" height="22" viewBox="0 0 20 22" fill="none" stroke="#fff" stroke-width="2.4"><rect x="2" y="10" width="16" height="11" rx="2" fill="#fff" stroke="none"/><path d="M5.5 10V7a4.5 4.5 0 0 1 9 0v3"/></svg></div>
+    <div style="min-width:0"><h2 style="margin:0 0 6px">Staff only</h2>
+    ${!FB.known ? `<p>Still checking your sign-in. Try again in a moment.</p>`
+      : FB.user ? `<p>You’re signed in as <b>${esc(FB.user.email)}</b>, but that account isn’t on the staff list, so you can’t ${esc(m.what)}.</p><p class="small muted">Ask the Shallowater Sports Network admin to add this email on the Settings tab.</p>`
+      : `<p>Only Shallowater Sports Network staff can ${esc(m.what)}. Anyone can still view scores, box scores, season stats, leaders and the schedule.</p><p class="small muted">On the SSN crew? Sign in with your staff Google account.</p>`}</div></div>
+    <div class="mfoot"><button class="btn" data-a="mclose">OK</button>${FB.known && !FB.user ? `<button class="btn red" data-a="fbinM">Staff sign-in</button>` : FB.user ? `<button class="btn" data-a="fbinM">Use a different account</button>` : ''}</div>`;
+  A.fbinM = () => { closeModal(); if (FB.user) { FB.auth.signOut().then(() => A.fbin()); } else A.fbin(); };
+  /* tell people what they can do right after signing in */
+  { let prev = null; window.SSN_AUTHCHG_FB = () => { if (FB.user && FB.staff && prev === false) toast('Signed in as staff. You can keep stats and make changes now.'); prev = FB.staff; }; }
+
   window.SSN_VIEWS = { log: vLog };
   /* overlay graphics: stored in the database in pieces (no paid storage plan needed) */
   const ACACHE = {}, ALOAD = {};
