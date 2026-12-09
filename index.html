@@ -488,6 +488,7 @@ if (FB.on) {
     if (window.SSN_AUTHCHG) window.SSN_AUTHCHG();
     if (window.SSN_AUTHCHG_FB) window.SSN_AUTHCHG_FB();
     render();
+    if (window.SSN_APPLYLOCKS) window.SSN_APPLYLOCKS();
   });
   /* only staff can change anything; for everyone else, put back what the shared database has */
   window.SSN_GUARD = (kind, obj) => {
@@ -662,6 +663,48 @@ if (FB.on) {
     e.preventDefault(); e.stopPropagation(); if (document.activeElement === c) c.blur();
     staffNotice(VIEW_WHAT[UI.view] || 'make changes');
   };
+  /* visitors can't click staff-only buttons or type in edit fields at all: they're greyed out and disabled */
+  const lockable = el => {
+    if (el.closest('#streamLock') || el.closest('[data-viewok]')) return false;
+    if (el.matches('[data-a]')) return !!ACT_WHAT[el.dataset.a];
+    if (el.matches('input, textarea, select')) return !(el.dataset && VIEW_CTL.includes(el.dataset.c)) && el.type !== 'button';
+    return false;
+  };
+  let lockBusy = false;
+  function applyLocks() {
+    if (lockBusy) return; lockBusy = true;
+    try {
+      const locked = FB.on && !FB.staff && UI.view !== 'log';
+      if (!locked) {
+        document.querySelectorAll('.staffLocked').forEach(el => { el.classList.remove('staffLocked'); el.disabled = false; el.removeAttribute('aria-disabled'); el.removeAttribute('tabindex'); });
+        document.querySelectorAll('option[data-lockopt]').forEach(o => { o.disabled = false; o.removeAttribute('data-lockopt'); });
+        const bn = document.getElementById('viewOnlyBar'); if (bn) bn.remove();
+        return;
+      }
+      let n = 0;
+      document.querySelectorAll('#app [data-a], #app input, #app textarea, #app select, #hdr [data-a]').forEach(el => {
+        if (!lockable(el)) return; n++;
+        if (el.classList.contains('staffLocked')) return;
+        el.classList.add('staffLocked'); el.setAttribute('aria-disabled', 'true'); el.setAttribute('tabindex', '-1');
+        if ('disabled' in el) el.disabled = true;
+      });
+      document.querySelectorAll('option[value="__add"]').forEach(o => { o.disabled = true; o.setAttribute('data-lockopt', '1'); });
+      const app = document.getElementById('app'); let bn = document.getElementById('viewOnlyBar');
+      if (n && app && !bn) {
+        bn = document.createElement('div'); bn.id = 'viewOnlyBar'; app.prepend(bn);
+      }
+      if (bn && !n) bn.remove();
+      if (bn) {
+        const html = `<svg width="16" height="18" viewBox="0 0 20 22" fill="none" stroke="currentColor" stroke-width="2.4" style="flex:none"><rect x="2" y="10" width="16" height="11" rx="2" fill="currentColor" stroke="none"/><path d="M5.5 10V7a4.5 4.5 0 0 1 9 0v3"/></svg>
+          <span style="flex:1;min-width:0">${!FB.known ? 'Checking sign-in…' : FB.user ? `<b>View only.</b> ${esc(FB.user.email)} isn’t on the staff list. Ask the SSN admin to add it.` : '<b>View only.</b> Greyed-out buttons and boxes are for SSN staff. Sign in with a staff account to make changes.'}</span>
+          ${FB.known ? `<button class="btn ${FB.user ? '' : 'red'}" data-a="fbinM" style="flex:none">${FB.user ? 'Use a different account' : 'Staff sign-in'}</button>` : ''}`;
+        if (bn.dataset.h !== html) { bn.dataset.h = html; bn.innerHTML = html; }
+      }
+    } finally { lockBusy = false; }
+  }
+  new MutationObserver(() => applyLocks()).observe(document.documentElement, { childList: true, subtree: true });
+  window.SSN_APPLYLOCKS = applyLocks;
+  { const st = document.createElement('style'); st.textContent = '.staffLocked{opacity:.4!important;cursor:not-allowed!important;pointer-events:none!important;filter:grayscale(1)}#viewOnlyBar{display:flex;align-items:center;gap:12px;margin:0 0 14px;padding:10px 14px;border-radius:10px;background:var(--panel,#161616);border:1px solid var(--line,#333);border-left:5px solid var(--red,#C8102E);font-size:14px;line-height:1.35}@media(max-width:600px){#viewOnlyBar{flex-wrap:wrap}}'; document.head.appendChild(st); }
   document.addEventListener('pointerdown', ctlGuard, true);
   document.addEventListener('focusin', ctlGuard, true);
   document.addEventListener('keydown', e => { if (editCtl(e.target)) ctlGuard(e); }, true);
