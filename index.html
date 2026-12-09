@@ -465,6 +465,7 @@ function newGame(tid, f = {}) {
    Uses the Firebase "compat" SDK loaded in index.html and the settings in config.js. */
 const FBC = window.SSN_CONFIG || {};
 const FB = { on: !!(window.firebase && FBC.firebase && FBC.firebase.apiKey), fs: null, auth: null, user: null, staff: false, admin: false, known: false, staffList: null };
+const STAFF_TABS = ['live', 'roster', 'settings', 'bug'];
 const lower = s => String(s || '').trim().toLowerCase();
 const isAdminEmail = e => !!e && (FBC.admins || []).map(lower).includes(lower(e));
 if (FB.on) {
@@ -476,8 +477,10 @@ if (FB.on) {
     if (u && !FB.admin) { try { FB.staff = (await FB.fs.doc('staff/' + lower(u.email)).get()).exists; } catch (e) { FB.staff = false; } }
     FB.known = true;
     if (FB.admin && !FB.staffUnsub) FB.staffUnsub = FB.fs.collection('staff').onSnapshot(s => { FB.staffList = s.docs.map(d => d.id).sort(); if (UI.view === 'settings') softRender(); }, () => { });
-    if (!FB.staff && ['live', 'roster', 'settings'].includes(UI.view)) UI.view = 'home';
+    if (!FB.staff && STAFF_TABS.includes(UI.view)) UI.view = 'home';
+    if (!FB.staff && UI.bug && !UI.bugStream) UI.bug = false;
     if (FB.staff && SYNC.dirty.size) flush();
+    if (window.SSN_AUTHCHG) window.SSN_AUTHCHG();
     render();
   });
   /* only staff can change anything; for everyone else, put back what the shared database has */
@@ -491,12 +494,13 @@ if (FB.on) {
     clearTimeout(FB.gt); FB.gt = setTimeout(() => { toast(FB.user ? 'Your account isn’t on the staff list. Ask the admin to add ' + FB.user.email + '.' : 'View only. Tap Staff sign-in to keep stats or make changes.'); if (!M) render(); }, 30);
     return false;
   };
-  window.SSN_HIDE = k => FB.known && !FB.staff && ['live', 'roster', 'settings'].includes(k);
+  window.SSN_HIDE = k => STAFF_TABS.includes(k) && !(FB.known && FB.staff);
   window.SSN_AUTHBTN = () => FB.user ? `<button class="hbtn" data-a="fbout" title="${esc(FB.user.email)}">${FB.staff ? (FB.admin ? 'Admin' : 'Staff') : 'Viewer'} · Sign out</button>` : `<button class="hbtn" data-a="fbin">Staff sign-in</button>`;
+  const fbErr = m => { FB.lockErr = m; toast(m); if (typeof streamLockUI === 'function') streamLockUI(); };
   A.fbin = async () => {
     const p = new firebase.auth.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' });
     try { await FB.auth.signInWithPopup(p); }
-    catch (e) { if (e && /popup/.test(e.code || '')) { try { await FB.auth.signInWithRedirect(p); } catch (e2) { toast('Sign-in failed: ' + (e2.message || e2.code)); } } else if (e && e.code !== 'auth/cancelled-popup-request') toast('Sign-in failed: ' + (e.message || e.code)); }
+    catch (e) { if (e && /popup/.test(e.code || '')) { try { await FB.auth.signInWithRedirect(p); } catch (e2) { fbErr('Sign-in failed: ' + (e2.message || e2.code)); } } else if (e && e.code !== 'auth/cancelled-popup-request') fbErr('Sign-in failed: ' + (e.message || e.code)); }
   };
   A.fbout = () => ask('Sign out?', 'You can still view everything. Signing back in is needed to keep stats.', 'Sign out', () => FB.auth.signOut(), false);
   /* staff list (admin only) on the Settings tab */
@@ -1850,7 +1854,8 @@ function render() {
   if (!seasonList().includes(UI.season)) { const l = seasonList(); UI.season = l.includes(curSeason()) ? curSeason() : (l[0] || curSeason()); }
   $('#hdr').innerHTML = header();
   const V = { home: vHome, live: renderLive, box: vBox, season: vSeason, leaders: vLeaders, sched: vSched, roster: vRoster, settings: vSettings, help: vHelp, bug: vBug }[UI.view] || vHome;
-  try { $('#app').innerHTML = V(); } catch (err) { console.error(err); $('#app').innerHTML = `<div class="lock">Something went wrong drawing this screen: ${esc(err.message)}</div>`; }
+  const Vshow = window.SSN_HIDE && window.SSN_HIDE(UI.view) ? vHome : V;
+  try { $('#app').innerHTML = Vshow(); } catch (err) { console.error(err); $('#app').innerHTML = `<div class="lock">Something went wrong drawing this screen: ${esc(err.message)}</div>`; }
   if (UI.view === 'bug' && $('#bugFrame')) { bugRO.observe($('#bugFrame')); fitStage(); ensureBugFont(BD().font); }
   renderBug(); syncBadge();
 }
@@ -3238,7 +3243,7 @@ A.printbox = d => {
 
 /* ===== GITHUB VERSION: direct scorebug links for vMix / OBS =====
    <site>/#scorebug-gbb  (sport code)   optional: -jv / -fr  and  -clear / -green / -blue / -magenta / -black
-   Shows only the scorebug, follows that sport's live game, never needs a sign-in. */
+   Shows only the scorebug and follows that sport's live game. Staff sign-in required (once per computer). */
 const STREAM_BG = ['clear', 'green', 'blue', 'magenta', 'black'];
 function streamParse() {
   const m = (location.hash || '').match(/^#scorebug-([a-z]+)((?:-[a-z]+)*)$/); if (!m || !SPORTS[m[1]]) return null;
@@ -3252,12 +3257,29 @@ function streamApply() {
   root.classList.add('streamMode');
   if (!document.getElementById('streamCss')) { const st = document.createElement('style'); st.id = 'streamCss'; st.textContent = 'html.streamMode header.top,html.streamMode main,html.streamMode #toast,html.streamMode #modal,html.streamMode .bugx{display:none!important}html.streamMode,html.streamMode body{overflow:hidden}html.streamMode #bug{cursor:none}'; document.head.appendChild(st); }
   const clear = (s.bg || BD().bg) === 'clear'; root.style.background = clear ? 'transparent' : ''; document.body.style.background = clear ? 'transparent' : '';
+  streamLockUI();
   return true;
 }
+/* staff lock for stream links: nothing shows until a staff account is signed in on that computer */
+const streamLocked = () => !!UI.bugStream && FB.on && !(FB.known && FB.staff);
+function streamLockUI() {
+  const root = document.documentElement; let el = document.getElementById('streamLock');
+  if (!streamLocked()) { if (el) el.remove(); root.classList.remove('streamLocked'); return; }
+  root.classList.add('streamLocked');
+  if (!el) { el = document.createElement('div'); el.id = 'streamLock'; document.body.appendChild(el); }
+  const msg = !FB.known ? '<p>Checking sign-in…</p>'
+    : FB.user ? `<p><b>${esc(FB.user.email)}</b> isn’t on the staff list.</p><p class="sl-sm">Ask the admin to add it on the Settings tab, or sign in with a different account.</p><button data-a="fbout2">Sign out</button>`
+    : `<p>Sign in with a staff Google account to show the scorebug on this computer.</p><button data-a="fbin">Staff sign-in</button><p class="sl-sm">You only need to do this once per computer. In vMix, use the input’s browser window (Interact) to click the button.</p>`;
+  el.innerHTML = `<div class="sl-card"><div class="sl-h">SSN Scorebug · ${esc(SPORTS[UI.bugStream].name)}</div>${msg}${FB.lockErr ? `<p class="sl-err">${esc(FB.lockErr)}</p>` : ''}</div>`;
+}
+window.SSN_AUTHCHG = () => { FB.lockErr = ''; streamLockUI(); if (UI.bugStream && !streamLocked()) { ANIM.gid = null; const r = $('#bugRoot'); if (r) r.innerHTML = ''; } };
+A.fbout2 = () => FB.auth.signOut();
+{ const st = document.createElement('style'); st.textContent = 'html.streamLocked #bugwrap{display:none!important}#streamLock{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;font-family:system-ui,sans-serif}#streamLock .sl-card{background:#111;color:#fff;border-top:6px solid #C8102E;border-radius:10px;padding:28px 32px;max-width:520px;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.5)}#streamLock .sl-h{font-weight:800;font-size:22px;margin-bottom:8px}#streamLock p{font-size:17px;line-height:1.4;margin:10px 0}#streamLock .sl-sm{font-size:14px;color:#bbb}#streamLock .sl-err{color:#ff8a8a;font-size:14px}#streamLock button{background:#C8102E;color:#fff;border:0;border-radius:8px;font-size:18px;font-weight:700;padding:12px 22px;cursor:pointer;margin-top:6px}'; document.head.appendChild(st); }
 window.SSN_BOOT = () => { if (streamApply()) { ANIM.gid = null; } };
 window.addEventListener('hashchange', () => { streamApply(); ANIM.gid = null; const r = $('#bugRoot'); if (r) r.innerHTML = ''; render(); });
 /* the live game for that sport (most recently updated); after it ends, it stays up as FINAL for the rest of the day */
 window.SSN_STREAMPICK = () => {
+  if (streamLocked()) { UI.gameId = null; return null; }
   const gs = Object.values(DB.games).filter(g => !g.del && !g.sum && g.team === teamId(UI.bugStream, UI.level, curSeason()));
   const live = gs.filter(g => g.status === 'live').sort((a, b) => (b.u || 0) - (a.u || 0))[0];
   const g = live || gs.filter(g => g.status === 'final' && g.date === todayStr()).sort((a, b) => (b.u || 0) - (a.u || 0))[0] || null;
@@ -3270,7 +3292,7 @@ window.SSN_BUG_EXTRA = () => {
   const base = location.href.split('#')[0]; const sp = UI.sport; const lv = UI.level !== 'V' ? '-' + UI.level.toLowerCase() : '';
   const bg = UI.streamLinkBg || 'clear'; const link = `${base}#scorebug-${sp}${lv}${bg ? '-' + bg : ''}`;
   return `<section class="panel" style="margin-bottom:14px;border-left:6px solid var(--red)"><h3>Scorebug link for vMix / OBS</h3>
-  <p class="small muted" style="margin-top:-4px">Add this as a <b>Web Browser</b> input in vMix (or a <b>Browser</b> source in OBS) at 1920×1080. It shows only the scorebug, follows the live ${esc(SPORTS[sp].name)} ${esc(LEVELS[UI.level])} game by itself, and needs no sign-in.</p>
+  <p class="small muted" style="margin-top:-4px">Add this as a <b>Web Browser</b> input in vMix (or a <b>Browser</b> source in OBS) at 1920×1080. It shows only the scorebug, follows the live ${esc(SPORTS[sp].name)} ${esc(LEVELS[UI.level])} game by itself, and needs a staff sign-in once on the streaming computer (open the input’s browser window in vMix and click Staff sign-in).</p>
   <div class="row" style="flex-wrap:nowrap"><input id="streamLink" readonly value="${esc(link)}" style="flex:1;font-size:14px"><button class="btn red" data-a="streamcopy">Copy</button></div>
   <div class="fl">Background in the link</div><div class="opts">${[['clear', 'Transparent (best for vMix/OBS)'], ['green', 'Green'], ['blue', 'Blue'], ['magenta', 'Magenta'], ['black', 'Black'], ['', 'Use design setting']].map(([v, l]) => `<button class="opt" data-a="streambg" data-v="${v}" aria-pressed="${bg === v}">${l}</button>`).join('')}</div>
   <p class="small muted">Switch the sport (and level) at the top of the page to get that sport's link. Changes to your design show up on the stream automatically.</p></section>`;
