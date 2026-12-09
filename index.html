@@ -479,13 +479,15 @@ if (FB.on) {
     if (FB.admin && !FB.staffUnsub) FB.staffUnsub = FB.fs.collection('staff').onSnapshot(s => { FB.staffList = s.docs.map(d => d.id).sort(); if (UI.view === 'settings') softRender(); }, () => { });
     if (!FB.staff && STAFF_TABS.includes(UI.view)) UI.view = 'home';
     if (!FB.staff && UI.bug && !UI.bugStream) UI.bug = false;
+    if (!FB.admin && UI.view === 'log') UI.view = 'home';
+    logAuth(u);
     if (FB.staff && SYNC.dirty.size) flush();
     if (window.SSN_AUTHCHG) window.SSN_AUTHCHG();
     render();
   });
   /* only staff can change anything; for everyone else, put back what the shared database has */
   window.SSN_GUARD = (kind, obj) => {
-    if (FB.staff) return true;
+    if (FB.staff) { try { const e = logDescribe(kind, obj); if (e) logAct(e); } catch (x) { } return true; }
     const r = SYNC.remote[kind + ':' + obj.id];
     if (kind === 't') { if (r) DB.teams[obj.id] = clone(r); else delete DB.teams[obj.id]; }
     else if (kind === 'g') { if (r) DB.games[obj.id] = clone(r); else delete DB.games[obj.id]; }
@@ -494,7 +496,7 @@ if (FB.on) {
     clearTimeout(FB.gt); FB.gt = setTimeout(() => { toast(FB.user ? 'Your account isn’t on the staff list. Ask the admin to add ' + FB.user.email + '.' : 'View only. Tap Staff sign-in to keep stats or make changes.'); if (!M) render(); }, 30);
     return false;
   };
-  window.SSN_HIDE = k => STAFF_TABS.includes(k) && !(FB.known && FB.staff);
+  window.SSN_HIDE = k => k === 'log' ? !(FB.known && FB.admin) : STAFF_TABS.includes(k) && !(FB.known && FB.staff);
   window.SSN_AUTHBTN = () => FB.user ? `<button class="hbtn" data-a="fbout" title="${esc(FB.user.email)}">${FB.staff ? (FB.admin ? 'Admin' : 'Staff') : 'Viewer'} · Sign out</button>` : `<button class="hbtn" data-a="fbin">Staff sign-in</button>`;
   const fbErr = m => { FB.lockErr = m; toast(m); if (typeof streamLockUI === 'function') streamLockUI(); };
   A.fbin = async () => {
@@ -502,14 +504,114 @@ if (FB.on) {
     try { await FB.auth.signInWithPopup(p); }
     catch (e) { if (e && /popup/.test(e.code || '')) { try { await FB.auth.signInWithRedirect(p); } catch (e2) { fbErr('Sign-in failed: ' + (e2.message || e2.code)); } } else if (e && e.code !== 'auth/cancelled-popup-request') fbErr('Sign-in failed: ' + (e.message || e.code)); }
   };
-  A.fbout = () => ask('Sign out?', 'You can still view everything. Signing back in is needed to keep stats.', 'Sign out', () => FB.auth.signOut(), false);
+  A.fbout = () => ask('Sign out?', 'You can still view everything. Signing back in is needed to keep stats.', 'Sign out', () => fbSignOut(), false);
+  const fbSignOut = () => { if (FB.user) { logAct({ act: 'Signed out', what: deviceName(), cat: 'auth' }); logFlush(); } return FB.auth.signOut(); };
+  window.SSN_SIGNOUT = fbSignOut;
   /* staff list (admin only) on the Settings tab */
   window.SSN_SETTINGS_EXTRA = () => !FB.admin ? '' : `<section class="panel"><h3>Staff who can keep stats</h3><p class="small muted">Anyone on this list can sign in with that Google account and enter stats, edit rosters and schedules, and change the scorebug. Everyone else can view only.</p>
     ${(FB.staffList || []).map(e => `<div class="kv" style="align-items:center;padding:6px 0;border-bottom:1px solid var(--line)"><span style="color:var(--ink)">${esc(e)}</span><button class="btn sm" data-a="fbstaffdel" data-v="${esc(e)}">Remove</button></div>`).join('') || '<p class="muted small">Only admins so far.</p>'}
     <div class="row" style="margin-top:10px;flex-wrap:nowrap"><input id="fbStaffNew" type="email" placeholder="coach@shallowaterisd.net" style="flex:1"><button class="btn red" data-a="fbstaffadd">Add</button></div>
     <p class="small muted">Admins (set in config.js): ${(FBC.admins || []).map(esc).join(', ')}</p></section>`;
-  A.fbstaffadd = async () => { const e = lower(($('#fbStaffNew') || {}).value); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return toast('Enter a full email address'); try { await FB.fs.doc('staff/' + e).set({ email: e, added: Date.now(), by: FB.user.email }); toast(e + ' can now keep stats'); } catch (er) { toast('Could not add: ' + (er.code || er.message)); } };
-  A.fbstaffdel = d => ask('Remove ' + d.v + '?', 'They will only be able to view.', 'Remove', async () => { try { await FB.fs.doc('staff/' + d.v).delete(); } catch (er) { toast('Could not remove: ' + (er.code || er.message)); } });
+  A.fbstaffadd = async () => { const e = lower(($('#fbStaffNew') || {}).value); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return toast('Enter a full email address'); try { await FB.fs.doc('staff/' + e).set({ email: e, added: Date.now(), by: FB.user.email }); toast(e + ' can now keep stats'); logAct({ act: 'Added staff member', what: e, cat: 'staff' }); } catch (er) { toast('Could not add: ' + (er.code || er.message)); } };
+  A.fbstaffdel = d => ask('Remove ' + d.v + '?', 'They will only be able to view.', 'Remove', async () => { try { await FB.fs.doc('staff/' + d.v).delete(); logAct({ act: 'Removed staff member', what: d.v, cat: 'staff' }); } catch (er) { toast('Could not remove: ' + (er.code || er.message)); } });
+  /* ===== ACTIVITY LOG (admin only): who changed what, and when ===== */
+  const LOG = { list: [], unsub: null, pend: {}, last: {}, dirty: new Set(), timer: null, lim: 300, f: { who: '', cat: '', sp: '' }, loaded: false };
+  const teamLabel = tid => { const [sp, lv, se] = String(tid || '').split('_'); if (!SPORTS[sp]) return ''; return SPORTS[sp].name + (lv && lv !== 'V' ? ' ' + (LEVELS[lv] || lv) : '') + (se && +se ? ' ' + seasonName(+se) : ''); };
+  const CFG_NAMES = { bug: 'scorebug design', anim: 'scorebug animations', ff: 'custom overlay', logo: 'SSN logo', rules: 'game rules', levels: 'JV/Freshman levels', hiddenSeasons: 'school years', seasons: 'school years', school: 'school info' };
+  function deviceName() { const a = navigator.userAgent || ''; const d = /iPad|Macintosh.*Mobile/.test(a) || (/Macintosh/.test(a) && navigator.maxTouchPoints > 1) ? 'iPad' : /iPhone/.test(a) ? 'iPhone' : /Android/.test(a) ? 'Android' : /Windows/.test(a) ? 'Windows PC' : /Mac/.test(a) ? 'Mac' : 'Device'; return d + (UI.bugStream ? ' · scorebug link' : ''); }
+  function logDescribe(kind, obj) {
+    const k0 = kind + ':' + obj.id; const r = LOG.last[k0] || SYNC.remote[k0]; LOG.last[k0] = clone(obj);
+    if (kind === 'g') {
+      const sp = String(obj.team || '').split('_')[0];
+      const what = obj.sum ? teamLabel(obj.team) + ' · season totals' : teamLabel(obj.team).replace(/ \d{4}-\d{2}$/, '') + ' ' + (obj.ha === 'A' ? 'at' : 'vs') + ' ' + (obj.opp || 'TBD') + (obj.date ? ' · ' + fmtDate(obj.date) : '');
+      const act = !r ? 'Added game' : obj.del && !r.del ? 'Deleted game' : obj.status !== r.status ? (obj.status === 'live' ? 'Started game' : obj.status === 'final' ? 'Finished game' : 'Changed game status') : (obj.ev || []).length !== (r.ev || []).length ? 'Entered stats' : 'Edited game details';
+      return { sp, what, act, cat: 'game', key: k0 };
+    }
+    if (kind === 't') return { sp: String(obj.id).split('_')[0], what: teamLabel(obj.id), act: !r ? 'Added team' : obj.del && !r.del ? 'Removed team' : 'Edited roster', cat: 'roster', key: k0 };
+    if (kind === 'l') return { sp: '', what: obj.name || obj.id, act: !r ? 'Added opponent logo' : !obj.data ? 'Removed opponent logo' : 'Changed opponent logo', cat: 'scorebug', key: k0 };
+    if (kind === 'c') {
+      const keys = r ? Object.keys(Object.assign({}, obj, r)).filter(k => k !== 'u' && JSON.stringify(obj[k]) !== JSON.stringify(r[k])) : [];
+      const names = [...new Set(keys.map(k => CFG_NAMES[k] || 'settings'))];
+      const sb = keys.length && keys.every(k => ['bug', 'anim', 'ff', 'logo'].includes(k));
+      return { sp: '', what: names.length ? names.join(', ') : 'settings', act: sb ? 'Changed scorebug' : 'Changed settings', cat: sb ? 'scorebug' : 'settings', key: k0 + ':' + names.join(',') };
+    }
+    return null;
+  }
+  function logAct(e) {
+    if (!FB.user) return; const now = Date.now(); const key = e.act + '|' + (e.key || e.what); let p = LOG.pend[key];
+    if (!p || now - p.t0 > 10 * 60e3) p = LOG.pend[key] = { id: now.toString(36) + rid(), t0: now, n: 0 };
+    p.n++; p.d = { t: now, t0: p.t0, email: lower(FB.user.email), act: e.act, what: e.what || '', sp: e.sp || '', cat: e.cat || '', n: p.n };
+    LOG.dirty.add(key); clearTimeout(LOG.timer); LOG.timer = setTimeout(logFlush, 2500);
+  }
+  function logFlush() { clearTimeout(LOG.timer); LOG.dirty.forEach(k => { const p = LOG.pend[k]; if (p) FB.fs.doc('log/' + p.id).set(p.d).catch(() => { }); }); LOG.dirty.clear(); }
+  window.addEventListener('pagehide', logFlush);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') logFlush(); });
+  function logAuth(u) {
+    if (u) {
+      const k = 'ssnlogin:' + lower(u.email); let seen = null; try { seen = sessionStorage.getItem(k); } catch (e) { }
+      if (!seen) { try { sessionStorage.setItem(k, '1'); } catch (e) { } logAct({ act: FB.staff ? 'Signed in' : 'Sign-in refused (not on staff list)', what: deviceName(), cat: 'auth' }); }
+    }
+    if (FB.admin) logSub(); else if (LOG.unsub) { LOG.unsub(); LOG.unsub = null; LOG.list = []; LOG.loaded = false; }
+  }
+  function logSub() {
+    if (LOG.unsub) LOG.unsub();
+    LOG.unsub = FB.fs.collection('log').orderBy('t', 'desc').limit(LOG.lim).onSnapshot(s => {
+      LOG.list = s.docs.map(d => Object.assign({ id: d.id }, d.data())).sort((a, b) => (b.t || 0) - (a.t || 0)); LOG.loaded = true; LOG.err = '';
+      if (UI.view === 'log') softRender();
+    }, e => { LOG.err = (e && e.code) || 'error'; LOG.loaded = true; if (UI.view === 'log') softRender(); });
+  }
+  const CATS = [['', 'Everything'], ['game', 'Games & stats'], ['roster', 'Rosters & teams'], ['scorebug', 'Scorebug'], ['settings', 'Settings'], ['auth', 'Sign-ins'], ['staff', 'Staff list']];
+  const CAT_COL = { game: 'var(--red)', roster: '#2f7d4f', scorebug: '#7a4cc2', settings: '#666', auth: '#1f6fb2', staff: '#b26a00' };
+  const logRows = () => LOG.list.filter(r => (!LOG.f.who || r.email === LOG.f.who) && (!LOG.f.cat || r.cat === LOG.f.cat) && (!LOG.f.sp || r.sp === LOG.f.sp));
+  const tm = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const dayKey = t => { const d = new Date(t); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); };
+  const dayName = t => { const d = new Date(t), n = new Date(); const y = new Date(n); y.setDate(n.getDate() - 1); return dayKey(t) === dayKey(+n) ? 'Today' : dayKey(t) === dayKey(+y) ? 'Yesterday' : d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: d.getFullYear() !== n.getFullYear() ? 'numeric' : undefined }); };
+  function vLog() {
+    const rows = logRows(); const people = [...new Set(LOG.list.map(r => r.email))].sort();
+    const sel = (id, opts, v) => `<select id="${id}" data-logf="${id}">${opts.map(([k, l]) => `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+    let h = `<div class="row" style="justify-content:space-between;align-items:flex-end;margin-bottom:12px"><div><h1 style="margin:0">Activity log</h1><p class="muted small" style="margin:4px 0 0">Who changed what, and when. Only admins can see this tab.</p></div>
+      <div class="row"><button class="btn" data-a="logcsv">Download CSV</button><button class="btn" data-a="logclear">Clear old entries…</button></div></div>
+      <section class="panel" style="margin-bottom:12px"><div class="row" style="gap:10px">
+      <label class="small">Person<br>${sel('logWho', [['', 'Everyone'], ...people.map(e => [e, e])], LOG.f.who)}</label>
+      <label class="small">Type<br>${sel('logCat', CATS, LOG.f.cat)}</label>
+      <label class="small">Sport<br>${sel('logSp', [['', 'All sports'], ...Object.keys(SPORTS).map(k => [k, SPORTS[k].name])], LOG.f.sp)}</label>
+      <label class="small" style="flex:1;min-width:180px">Search<br><input id="logQ" placeholder="Opponent, name, email…" style="width:100%"></label></div></section>`;
+    if (LOG.err) h += `<section class="panel" style="border-left:6px solid var(--warn)"><b>The log can’t be read yet.</b><p class="small">Paste the updated security rules (firestore.rules) into Firebase → Firestore Database → Rules and click Publish. (${esc(LOG.err)})</p></section>`;
+    else if (!LOG.loaded) h += `<p class="muted">Loading…</p>`;
+    else if (!rows.length) h += `<section class="panel"><p class="muted">${LOG.list.length ? 'Nothing matches these filters.' : 'No activity yet. Sign-ins and changes by staff will show up here.'}</p></section>`;
+    else {
+      let day = ''; h += `<section class="panel" style="padding:4px 0"><div id="logList">`;
+      rows.forEach(r => {
+        if (dayKey(r.t) !== day) { day = dayKey(r.t); h += `<div class="loghd" style="padding:12px 16px 6px;font-weight:800;font-size:13px;color:var(--muted);text-transform:none">${esc(dayName(r.t))}</div>`; }
+        const span = r.n > 1 && r.t0 && r.t - r.t0 > 60e3 ? tm(r.t0) + '–' + tm(r.t) : tm(r.t);
+        const txt = [r.email, r.act, r.what, r.sp && SPORTS[r.sp] ? SPORTS[r.sp].name : ''].join(' ').toLowerCase();
+        h += `<div class="logrow" data-s="${esc(txt)}" style="display:grid;grid-template-columns:110px minmax(0,1fr);gap:12px;padding:9px 16px;border-top:1px solid var(--line)">
+          <div class="small muted" style="white-space:nowrap">${esc(span)}</div>
+          <div style="min-width:0"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${CAT_COL[r.cat] || '#888'};margin-right:6px"></span><b>${esc(r.act)}</b>${r.n > 1 ? ` <span class="tag">${r.n} changes</span>` : ''}
+          <div style="overflow-wrap:anywhere">${esc(r.what || '')}</div><div class="small muted" style="overflow-wrap:anywhere">${esc(r.email)}</div></div></div>`;
+      });
+      h += `</div></section>`;
+      if (LOG.list.length >= LOG.lim) h += `<div style="text-align:center;margin:12px 0"><button class="btn" data-a="logmore">Show older entries</button></div>`;
+    }
+    setTimeout(logWire, 0);
+    return h;
+  }
+  function logWire() {
+    [['logWho', 'who'], ['logCat', 'cat'], ['logSp', 'sp']].forEach(([id, k]) => { const el = $('#' + id); if (el) el.onchange = () => { LOG.f[k] = el.value; render(); }; });
+    const q = $('#logQ'); if (q) { q.value = LOG.q || ''; const go = () => { LOG.q = q.value; const s = q.value.trim().toLowerCase(); document.querySelectorAll('#logList .logrow').forEach(r => r.hidden = !!s && !r.dataset.s.includes(s)); }; q.oninput = go; go(); }
+  }
+  A.logmore = () => { LOG.lim += 300; logSub(); };
+  A.logcsv = () => {
+    const q = (LOG.q || '').trim().toLowerCase(); const rows = logRows().filter(r => !q || [r.email, r.act, r.what].join(' ').toLowerCase().includes(q));
+    const c = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const csv = ['Date,Start time,End time,Person,Action,Details,Sport,Changes', ...rows.map(r => [new Date(r.t).toLocaleDateString(), tm(r.t0 || r.t), tm(r.t), r.email, r.act, r.what, r.sp && SPORTS[r.sp] ? SPORTS[r.sp].name : '', r.n || 1].map(c).join(','))].join('\n');
+    saveFile('SSN activity log ' + todayStr() + '.csv', csv, 'text/csv');
+  };
+  A.logclear = () => openModal({ type: 'confirm', title: 'Clear old log entries?', msg: 'Deletes entries older than 90 days for everyone. This can’t be undone. Download a CSV first if you want a copy.', yes: 'Delete old entries', danger: true, fn: async () => {
+    try { const s = await FB.fs.collection('log').where('t', '<', Date.now() - 90 * 864e5).get(); let n = 0; for (const d of s.docs) { await FB.fs.doc('log/' + d.id).delete(); n++; } toast(n ? 'Deleted ' + n + ' old entries' : 'No entries older than 90 days'); } catch (e) { toast('Could not delete: ' + (e.code || e.message)); }
+  } });
+  window.SSN_NAVX = () => [['log', 'Log']];
+  window.SSN_VIEWS = { log: vLog };
   /* overlay graphics: stored in the database in pieces (no paid storage plan needed) */
   const ACACHE = {}, ALOAD = {};
   window.SSN_ASSETS = {
@@ -1847,13 +1949,13 @@ function header() {
   return `<div class="wrap hrow"><div class="brand">${logo}<div class="bname">Shallowater Sports Network<small>Stat Tracker · Shallowater ISD · Mustangs & Fillies</small></div></div>${window.SSN_AUTHBTN ? window.SSN_AUTHBTN() : ''}<span id="sync" class="sync"></span><button class="hbtn" data-a="theme" aria-label="Toggle light or dark">${document.documentElement.dataset.app === 'light' ? '☾ Dark' : '☀ Light'}</button></div>
   <div class="wrap hrow" style="padding-top:0"><div class="sports" role="tablist">${Object.entries(SPORTS).map(([k, s]) => `<button class="chip" data-a="sport" data-v="${k}" aria-pressed="${UI.sport === k}">${s.name}</button>`).join('')}</div>
   <div class="sel2">${lv.length > 1 ? `<select data-c="level" aria-label="Level">${lv.map(l => `<option value="${l}" ${UI.level === l ? 'selected' : ''}>${LEVELS[l]}</option>`).join('')}</select>` : ''}<select data-c="season" aria-label="School year">${seasonList().map(s => `<option ${s === UI.season ? 'selected' : ''}>${s}</option>`).join('')}<option value="__add">+ Add school year…</option></select></div></div>
-  <nav class="nav wrap">${NAV.filter(([k]) => !window.SSN_HIDE || !window.SSN_HIDE(k)).map(([k, l]) => `<button data-a="nav" data-v="${k}" ${UI.view === k ? 'aria-current="page"' : ''}>${l}</button>`).join('')}</nav>`;
+  <nav class="nav wrap">${[...NAV, ...(window.SSN_NAVX ? window.SSN_NAVX() : [])].filter(([k]) => !window.SSN_HIDE || !window.SSN_HIDE(k)).map(([k, l]) => `<button data-a="nav" data-v="${k}" ${UI.view === k ? 'aria-current="page"' : ''}>${l}</button>`).join('')}</nav>`;
 }
 function render() {
   if (!DB.config.levels[UI.level] && UI.level !== 'V') UI.level = 'V';
   if (!seasonList().includes(UI.season)) { const l = seasonList(); UI.season = l.includes(curSeason()) ? curSeason() : (l[0] || curSeason()); }
   $('#hdr').innerHTML = header();
-  const V = { home: vHome, live: renderLive, box: vBox, season: vSeason, leaders: vLeaders, sched: vSched, roster: vRoster, settings: vSettings, help: vHelp, bug: vBug }[UI.view] || vHome;
+  const V = { home: vHome, live: renderLive, box: vBox, season: vSeason, leaders: vLeaders, sched: vSched, roster: vRoster, settings: vSettings, help: vHelp, bug: vBug, ...(window.SSN_VIEWS || {}) }[UI.view] || vHome;
   const Vshow = window.SSN_HIDE && window.SSN_HIDE(UI.view) ? vHome : V;
   try { $('#app').innerHTML = Vshow(); } catch (err) { console.error(err); $('#app').innerHTML = `<div class="lock">Something went wrong drawing this screen: ${esc(err.message)}</div>`; }
   if (UI.view === 'bug' && $('#bugFrame')) { bugRO.observe($('#bugFrame')); fitStage(); ensureBugFont(BD().font); }
@@ -3273,7 +3375,7 @@ function streamLockUI() {
   el.innerHTML = `<div class="sl-card"><div class="sl-h">SSN Scorebug · ${esc(SPORTS[UI.bugStream].name)}</div>${msg}${FB.lockErr ? `<p class="sl-err">${esc(FB.lockErr)}</p>` : ''}</div>`;
 }
 window.SSN_AUTHCHG = () => { FB.lockErr = ''; streamLockUI(); if (UI.bugStream && !streamLocked()) { ANIM.gid = null; const r = $('#bugRoot'); if (r) r.innerHTML = ''; } };
-A.fbout2 = () => FB.auth.signOut();
+A.fbout2 = () => window.SSN_SIGNOUT ? window.SSN_SIGNOUT() : FB.auth.signOut();
 { const st = document.createElement('style'); st.textContent = 'html.streamLocked #bugwrap{display:none!important}#streamLock{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;font-family:system-ui,sans-serif}#streamLock .sl-card{background:#111;color:#fff;border-top:6px solid #C8102E;border-radius:10px;padding:28px 32px;max-width:520px;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.5)}#streamLock .sl-h{font-weight:800;font-size:22px;margin-bottom:8px}#streamLock p{font-size:17px;line-height:1.4;margin:10px 0}#streamLock .sl-sm{font-size:14px;color:#bbb}#streamLock .sl-err{color:#ff8a8a;font-size:14px}#streamLock button{background:#C8102E;color:#fff;border:0;border-radius:8px;font-size:18px;font-weight:700;padding:12px 22px;cursor:pointer;margin-top:6px}'; document.head.appendChild(st); }
 window.SSN_BOOT = () => { if (streamApply()) { ANIM.gid = null; } };
 window.addEventListener('hashchange', () => { streamApply(); ANIM.gid = null; const r = $('#bugRoot'); if (r) r.innerHTML = ''; render(); });
@@ -3309,7 +3411,7 @@ A.streambg = d => { UI.streamLinkBg = d.v; render(); };
   render();
   startCloud();
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !M) render(); });
-  window.SSN = { DB, UI, KN, boxOf, seasonAgg, record, recapText, render, A, M: () => M };
+  window.SSN = { DB, UI, KN, boxOf, seasonAgg, record, recapText, render, A, M: () => M, save, newGame, teamId };
 })();
 
 }
