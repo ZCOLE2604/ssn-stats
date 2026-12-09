@@ -2134,10 +2134,11 @@ const recStr = (r, d) => d ? `${r.dw}-${r.dl}${r.dt ? '-' + r.dt : ''}` : `${r.w
 const vs = g => g.ha === 'A' ? 'at' : 'vs';
 
 /* ---- home ---- */
+const HOMEBTN = () => !(window.SSN_HIDE && window.SSN_HIDE('live'));
 function vHome() {
   const live = Object.values(DB.games).filter(g => !g.del && g.status === 'live');
-  let h = `<h1>Game night console</h1><p class="muted" style="margin-top:-4px">Every tap saves instantly. Pick a sport to see its schedule, roster and stats.</p>`;
-  if (live.length) h += `<div class="panel" style="border-left:6px solid var(--red);margin-bottom:16px"><h3>Live now</h3>${live.map(g => { const b = boxOf(g); return `<div class="kv" style="align-items:center;padding:6px 0"><span><b style="color:var(--ink)">${esc(SPORTS[sportOf(g)].name)}</b> ${vs(g)} ${esc(g.opp)} · ${b.score.us}-${b.score.op}</span><button class="btn sm red" data-a="resume" data-id="${g.id}">Resume</button></div>`; }).join('')}</div>`;
+  let h = HOMEBTN() ? `<h1>Game night console</h1><p class="muted" style="margin-top:-4px">Every tap saves instantly. Pick a sport to see its schedule, roster and stats.</p>` : `<h1>Mustangs &amp; Fillies scoreboard</h1><p class="muted" style="margin-top:-4px">Records, schedules and stats for every Shallowater team. Pick a sport at the top to see more.</p>`;
+  if (live.length) h += `<div class="panel" style="border-left:6px solid var(--red);margin-bottom:16px"><h3>Live now</h3>${live.map(g => { const b = boxOf(g); return `<div class="kv" style="align-items:center;padding:6px 0"><span><b style="color:var(--ink)">${esc(SPORTS[sportOf(g)].name)}</b> ${vs(g)} ${esc(g.opp)} · ${b.score.us}-${b.score.op}</span>${HOMEBTN() ? `<button class="btn sm red" data-a="resume" data-id="${g.id}">Resume</button>` : ''}</div>`; }).join('')}</div>`;
   h += `<div class="cards">${Object.entries(SPORTS).map(([sp, s]) => {
     const tid = teamId(sp); const gs = gamesFor(tid); const r = record(tid); const today = todayStr();
     const next = gs.find(g => !g.sum && g.status !== 'final' && (g.date || '9') >= today) || gs.find(g => g.status === 'live');
@@ -2147,7 +2148,7 @@ function vHome() {
       <div class="kv" style="align-items:flex-end"><span>Record</span><span class="rec">${recStr(r)}</span></div><div class="kv"><span>District</span><b>${recStr(r, 1)}</b></div>
       <div class="kv"><span>Next</span><b style="text-align:right">${next ? `${esc(fmtDate(next.date))} ${vs(next)} ${esc(next.opp || 'TBD')}${next.time ? ' · ' + fmtTime(next.time) : ''}` : '—'}</b></div>
       <div class="kv"><span>Last</span><b style="text-align:right">${last ? `<span class="tag ${lr.r === 'W' ? 'w' : 'l'}">${lr.r}</span> ${lr.us}-${lr.op} ${vs(last)} ${esc(last.opp)}` : '—'}</b></div>
-      <div class="row" style="margin-top:4px"><button class="btn sm red" data-a="homego" data-sp="${sp}" data-v="live" ${next ? `data-id="${next.id}"` : ''}>${next && next.status === 'live' ? 'Resume game' : 'Start game'}</button><button class="btn sm" data-a="homego" data-sp="${sp}" data-v="sched">Schedule</button><button class="btn sm" data-a="homego" data-sp="${sp}" data-v="season">Stats</button></div></div></div>`;
+      ${HOMEBTN() ? `<div class="row" style="margin-top:4px"><button class="btn sm red" data-a="homego" data-sp="${sp}" data-v="live" ${next ? `data-id="${next.id}"` : ''}>${next && next.status === 'live' ? 'Resume game' : 'Start game'}</button><button class="btn sm" data-a="homego" data-sp="${sp}" data-v="sched">Schedule</button><button class="btn sm" data-a="homego" data-sp="${sp}" data-v="season">Stats</button></div>` : ''}</div></div>`;
   }).join('')}</div>`;
   return h;
 }
