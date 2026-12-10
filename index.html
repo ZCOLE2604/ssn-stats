@@ -468,7 +468,7 @@ function newGame(tid, f = {}) {
    Uses the Firebase "compat" SDK loaded in index.html and the settings in config.js. */
 const FBC = window.SSN_CONFIG || {};
 const FB = { on: !!(window.firebase && FBC.firebase && FBC.firebase.apiKey), fs: null, auth: null, user: null, staff: false, admin: false, known: false, staffList: null };
-const STAFF_TABS = ['live', 'roster', 'settings', 'bug', 'help'];
+const STAFF_TABS = ['live', 'roster', 'settings', 'bug', 'gfx', 'help'];
 const lower = s => String(s || '').trim().toLowerCase();
 const isAdminEmail = e => !!e && (FBC.admins || []).map(lower).includes(lower(e));
 if (FB.on) {
@@ -2049,7 +2049,7 @@ KN.dia = (() => {
 })();
 
 /* ===== VIEWS ===== */
-const NAV = [['home', 'Home'], ['live', 'Live game'], ['box', 'Box score'], ['season', 'Season stats'], ['leaders', 'Leaders'], ['bug', 'Scorebug'], ['sched', 'Schedule'], ['roster', 'Roster'], ['settings', 'Settings'], ['help', 'How to use']];
+const NAV = [['home', 'Home'], ['live', 'Live game'], ['box', 'Box score'], ['season', 'Season stats'], ['leaders', 'Leaders'], ['bug', 'Scorebug'], ['gfx', 'Graphics'], ['sched', 'Schedule'], ['roster', 'Roster'], ['settings', 'Settings'], ['help', 'How to use']];
 function header() {
   const lv = Object.keys(LEVELS).filter(l => l === 'V' || DB.config.levels[l]);
   const logo = DB.config.logo ? `<div class="logo img"><img src="${esc(DB.config.logo)}" alt="SSN logo"></div>` : `<!-- LOGO SLOT: upload your logo in Settings → Branding (or replace this div with an <img>) --><div class="logo" aria-label="SSN"><span>SSN</span></div>`;
@@ -2062,7 +2062,7 @@ function render() {
   if (!DB.config.levels[UI.level] && UI.level !== 'V') UI.level = 'V';
   if (!seasonList().includes(UI.season)) { const l = seasonList(); UI.season = l.includes(curSeason()) ? curSeason() : (l[0] || curSeason()); }
   $('#hdr').innerHTML = header();
-  const V = { home: vHome, live: renderLive, box: vBox, season: vSeason, leaders: vLeaders, sched: vSched, roster: vRoster, settings: vSettings, help: vHelp, bug: vBug, ...(window.SSN_VIEWS || {}) }[UI.view] || vHome;
+  const V = { home: vHome, live: renderLive, box: vBox, season: vSeason, leaders: vLeaders, sched: vSched, roster: vRoster, settings: vSettings, help: vHelp, bug: vBug, gfx: vGfx, ...(window.SSN_VIEWS || {}) }[UI.view] || vHome;
   const Vshow = window.SSN_HIDE && window.SSN_HIDE(UI.view) ? vHome : V;
   try { $('#app').innerHTML = Vshow(); } catch (err) { console.error(err); $('#app').innerHTML = `<div class="lock">Something went wrong drawing this screen: ${esc(err.message)}</div>`; }
   if (UI.view === 'bug' && $('#bugFrame')) { bugRO.observe($('#bugFrame')); fitStage(); ensureBugFont(BD().font); }
@@ -2239,7 +2239,7 @@ function vBox() {
   const K = KN[kindOf(g)]; const b = boxOf(g); const m = pmap(g.team); const top = K.lines(g, b, m).slice(0, 3);
   const st = g.status === 'final' ? 'FINAL' + (kindOf(g) === 'bb' && b.line.us.length > 4 ? '/' + perLabel(g, b.line.us.length) : '') : 'LIVE · ' + (kindOf(g) === 'dia' ? (b.st.top ? '▲' : '▼') + b.st.inn : kindOf(g) === 'vb' ? 'Set ' + (b.si + 1) : perLabel(g, g.cur.per));
   let h = `<div class="row noprint" style="justify-content:space-between;margin-bottom:10px"><select data-c="boxpick" style="width:auto;max-width:100%">${gs.slice().reverse().map(x => `<option value="${x.id}" ${x.id === g.id ? 'selected' : ''}>${esc(fmtDate(x.date))} ${vs(x)} ${esc(x.opp)}${x.status === 'live' ? ' (live)' : ''}</option>`).join('')}</select>
-  <div class="row"><button class="btn sm red" data-a="gfx" data-id="${g.id}">Social graphics</button><button class="btn sm" data-a="recap" data-id="${g.id}">Recap text</button><button class="btn sm" data-a="hudl" data-id="${g.id}">Hudl import</button><button class="btn sm" data-a="csvbox" data-id="${g.id}">CSV</button><button class="btn sm" data-a="printbox" data-id="${g.id}">Printable</button>${g.status === 'final' ? `<button class="btn sm" data-a="unlockBox" data-id="${g.id}">Unlock</button>` : `<button class="btn sm" data-a="startGame" data-id="${g.id}">Live entry</button>`}</div></div>
+  <div class="row"><button class="btn sm red" data-a="gfx" data-id="${g.id}">Make a graphic</button><button class="btn sm" data-a="recap" data-id="${g.id}">Recap text</button><button class="btn sm" data-a="hudl" data-id="${g.id}">Hudl import</button><button class="btn sm" data-a="csvbox" data-id="${g.id}">CSV</button><button class="btn sm" data-a="printbox" data-id="${g.id}">Printable</button>${g.status === 'final' ? `<button class="btn sm" data-a="unlockBox" data-id="${g.id}">Unlock</button>` : `<button class="btn sm" data-a="startGame" data-id="${g.id}">Live entry</button>`}</div></div>
   <div class="boxhead"><div class="bar" style="background:var(--red);padding:6px 14px;font:600 14px var(--fd);text-transform:uppercase;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><span>${esc(SPORTS[sportOf(g)].name)} · ${esc(fmtDate(g.date, 1))}</span><span>${st}${g.dist ? ' · District' : ''}${g.round ? ' · ' + esc(g.round) : ''}</span></div>
   <div class="t"><div><div class="nm">Shallowater</div><div class="small" style="color:#aaa">${esc(mascot(sportOf(g)))} · ${recStr(record(tid))}</div></div><div class="sc">${b.score.us} <span style="color:#666">–</span> ${b.score.op}</div><div style="text-align:right"><div class="nm">${esc(g.opp || 'Opponent')}</div><div class="small" style="color:#aaa">${{ H: 'at Shallowater', A: 'Road game', N: esc(g.venue || 'Neutral site') }[g.ha]}</div></div></div>
   ${top.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:1px;background:#222;border-top:1px solid #222">${top.map(x => `<div style="background:#0c0c0c;padding:10px 14px"><div class="small" style="color:#aaa">${esc(plabel(m, x.pid))}</div><div style="font:700 22px var(--fd)">${esc(x.big)}</div><div class="small" style="color:#ccc">${esc(x.sub)}</div></div>`).join('')}</div>` : ''}</div>
@@ -3110,6 +3110,265 @@ function teamSweep(root, side, d, A) {
   try { const a = w.firstChild.animate([{ transform: 'translateX(-120%) skewX(-18deg)' }, { transform: `translateX(${(q.width / sc + pad * 2) / (q.width / sc * .45 || 1) * 100 + 120}%) skewX(-18deg)` }], { duration: 700, easing: 'cubic-bezier(.4,0,.2,1)' }); a.onfinish = () => w.remove(); } catch (e) { w.remove(); }
 }
 
+/* ===== GRAPHICS STUDIO: editable social graphics built from layers ===== */
+const GFX_SIZES = { sq: [1080, 1080, 'Square', '1080×1080 · Instagram / Facebook post'], pt: [1080, 1350, 'Portrait', '1080×1350 · tall feed post'], st: [1080, 1920, 'Story', '1080×1920 · Instagram / TikTok story'], ls: [1920, 1080, 'Wide', '1920×1080 · X / Facebook / YouTube'] };
+
+/* ---------- presets ---------- */
+let GID = 0; const gid = () => 'L' + Date.now().toString(36) + (GID++).toString(36);
+const gT = (text, x, y, w, size, o = {}) => Object.assign({ id: gid(), t: 'text', text, x, y, w, h: 0, size, font: 'Oswald', weight: 700, color: '#ffffff', align: 'left', upper: true, fit: true, lh: 1.1, ls: 0, shadow: false, sw: 0, stroke: '#C8102E', hollow: false, op: 100, on: true }, o);
+const gR = (x, y, w, h, fill, o = {}) => Object.assign({ id: gid(), t: 'rect', x, y, w, h, fill, r: 0, slant: 0, bw: 0, bc: '#ffffff', op: 100, on: true }, o);
+const gI = (src, x, y, w, h, o = {}) => Object.assign({ id: gid(), t: 'img', src, x, y, w, h, fit: 'contain', align: 'center', op: 100, on: true }, o);
+const gS = (W, H) => ({ id: gid(), t: 'stripes', x: 0, y: 0, w: W, h: H, color: '#ffffff', gap: 28, lw: 2, op: 6, on: true, lock: true, name: 'Background stripes' });
+const RED = '#C8102E';
+function gfxHeader(W, h, slant) {
+  return [gS(W, W === 1920 ? 1080 : W === 1080 && h > 250 ? 1920 : 1080), gR(0, 0, W, h, RED, { slant, name: 'Red header' }), gI('ssn', 60, Math.round(h * .15), 300, Math.round(h * .52), { align: 'left', name: 'SSN logo' }),
+    gT('SHALLOWATER SPORTS NETWORK', W - 600, Math.round(h * .19), 540, 34, { weight: 600, align: 'right' }), gT('{SPORT_LEVEL}', W - 600, Math.round(h * .44), 540, 30, { font: 'Barlow', weight: 500, align: 'right' })];
+}
+const GFX_PRESETS = {
+  final: { name: 'Final score', size: 'sq', pick: 'last', build: () => [...gfxHeader(1080, 210, 60),
+    gT('{STATUS}', 60, 232, 700, 72), gT('{DETAILS}', 60, 318, 960, 32, { font: 'Barlow', weight: 500, color: '#bbbbbb', upper: false }),
+    gR(30, 382, 12, 72, RED, { when: 'usWin', name: 'Winner bar · us' }), gT('{US}', 60, 372, 640, 68, { dim: 'us' }), gT('{MASCOT} · {RECORD}', 60, 450, 640, 30, { font: 'Barlow', weight: 500, color: '#999999', upper: false }), gT('{US_SCORE}', 700, 340, 320, 158, { align: 'right', dim: 'us', fit: false }),
+    gR(60, 520, 960, 3, '#2a2a2a', { name: 'Divider' }),
+    gR(30, 548, 12, 72, RED, { when: 'opWin', name: 'Winner bar · opponent' }), gT('{OPP}', 60, 538, 640, 68, { dim: 'op' }), gT('{OPP_SITE}', 60, 616, 640, 30, { font: 'Barlow', weight: 500, color: '#999999', upper: false }), gT('{OPP_SCORE}', 700, 506, 320, 158, { align: 'right', dim: 'op', fit: false }),
+    { id: gid(), t: 'line', x: 0, y: 692, w: 1080, h: 76, fill: RED, band: true, color: '#ffffff', size: 40, font: 'Oswald', weight: 600, align: 'left', pad: 60, op: 100, on: true },
+    gT('TOP PERFORMERS', 60, 796, 600, 32, { weight: 600 }),
+    { id: gid(), t: 'perf', x: 60, y: 846, w: 960, h: 200, n: 2, size: 44, font: 'Oswald', color: '#ffffff', accent: RED, sub: '#aaaaaa', op: 100, on: true },
+    gR(0, 1066, 1080, 14, RED, { name: 'Bottom stripe' })] },
+  story: { name: 'Final score · story', size: 'st', pick: 'last', build: () => [...gfxHeader(1080, 300, 80),
+    gT('{STATUS}', 60, 350, 960, 120), gT('{DETAILS}', 60, 494, 960, 38, { font: 'Barlow', weight: 500, color: '#bbbbbb', upper: false }),
+    gR(30, 620, 14, 100, RED, { when: 'usWin', name: 'Winner bar · us' }), gT('{US}', 60, 606, 600, 92, { dim: 'us' }), gT('{MASCOT} · {RECORD}', 60, 712, 600, 36, { font: 'Barlow', weight: 500, color: '#999999', upper: false }), gT('{US_SCORE}', 640, 560, 380, 230, { align: 'right', dim: 'us', fit: false }),
+    gR(60, 820, 960, 3, '#2a2a2a', { name: 'Divider' }),
+    gR(30, 880, 14, 100, RED, { when: 'opWin', name: 'Winner bar · opponent' }), gT('{OPP}', 60, 866, 600, 92, { dim: 'op' }), gT('{OPP_SITE}', 60, 972, 600, 36, { font: 'Barlow', weight: 500, color: '#999999', upper: false }), gT('{OPP_SCORE}', 640, 820, 380, 230, { align: 'right', dim: 'op', fit: false }),
+    { id: gid(), t: 'line', x: 0, y: 1100, w: 1080, h: 96, fill: RED, band: true, color: '#ffffff', size: 46, font: 'Oswald', weight: 600, align: 'left', pad: 60, op: 100, on: true },
+    gT('TOP PERFORMERS', 60, 1250, 600, 42, { weight: 600 }),
+    { id: gid(), t: 'perf', x: 60, y: 1320, w: 960, h: 520, n: 4, size: 50, font: 'Oswald', color: '#ffffff', accent: RED, sub: '#aaaaaa', op: 100, on: true },
+    gR(0, 1900, 1080, 20, RED, { name: 'Bottom stripe' })] },
+  potg: { name: 'Player of the game', size: 'sq', pick: 'last', build: () => [...gfxHeader(1080, 210, 60),
+    gT('{PLAYER_NUM}', 500, 250, 540, 520, { align: 'right', hollow: true, sw: 6, stroke: RED, op: 90, fit: false, name: 'Big jersey number' }),
+    gT('PLAYER OF THE GAME', 60, 236, 960, 60), gR(60, 316, 220, 8, RED, { name: 'Underline' }),
+    gT('{PLAYER_FIRST}', 60, 400, 620, 70), gT('{PLAYER_LAST}', 60, 470, 660, 130),
+    gT('{PLAYER_STAT}', 60, 640, 960, 110, { color: RED }), gT('{PLAYER_LINE}', 60, 780, 960, 40, { font: 'Barlow', weight: 600, color: '#dddddd', upper: false }),
+    gR(0, 900, 1080, 180, '#ffffff', { name: 'White footer' }),
+    gT('{STATUS}   {US} {US_SCORE}  ·  {OPP} {OPP_SCORE}', 60, 930, 960, 50, { color: '#000000' }), gT('{DETAILS}', 60, 1010, 960, 30, { font: 'Barlow', weight: 500, color: '#333333', upper: false })] },
+  gameday: { name: 'Game day', size: 'pt', pick: 'next', build: () => [gS(1080, 1350), gR(0, 0, 1080, 420, RED, { slant: 120, name: 'Red header' }), gI('ssn', 60, 40, 280, 100, { align: 'left', name: 'SSN logo' }),
+    gT('GAME DAY', 60, 150, 960, 170), gT('{SPORT_LEVEL}', 60, 316, 700, 40, { font: 'Barlow', weight: 600 }),
+    gI('us', 90, 500, 340, 340, { name: 'Shallowater logo' }), gT('VS', 440, 625, 200, 90, { align: 'center', color: RED }), gI('opp', 650, 500, 340, 340, { name: 'Opponent logo' }),
+    gT('{US}', 60, 870, 460, 56, { align: 'center' }), gT('{OPP}', 560, 870, 460, 56, { align: 'center' }),
+    gR(60, 990, 960, 3, '#2a2a2a', { name: 'Divider' }),
+    gT('{DATE_LONG}', 60, 1030, 960, 64, { align: 'center' }), gT('{TIME_PLACE}', 60, 1116, 960, 40, { font: 'Barlow', weight: 600, color: '#cccccc', align: 'center', upper: false }),
+    gT('Season record {RECORD}', 60, 1180, 960, 32, { font: 'Barlow', weight: 500, color: '#999999', align: 'center', upper: false }),
+    gR(0, 1330, 1080, 20, RED, { name: 'Bottom stripe' })] },
+  blank: { name: 'Blank', size: 'sq', pick: 'last', build: () => [] }
+};
+const GFX_STYLES = [['final', 'Final score', 'Square post'], ['story', 'Final score', 'Story'], ['potg', 'Player of the game', 'Square post'], ['gameday', 'Game day', 'Portrait post']];
+function GFXS() {
+  const c = DB.config; if (!c.gfxs || typeof c.gfxs !== 'object') c.gfxs = {};
+  if (c.gfx) delete c.gfx; /* old layer-editor designs */
+  const g = c.gfxs; g.style = GFX_PRESETS[g.style] && g.style !== 'blank' ? g.style : 'final'; g.perf = Object.assign({ final: 2, story: 4 }, g.perf || {});
+  g.sp = Object.assign({ on: false, name: '', label: 'PRESENTED BY', bg: 'white' }, g.sp || {}); return g;
+}
+let gfxSaveT = null; const gfxSave = now => { clearTimeout(gfxSaveT); if (now) saveCfg(); else gfxSaveT = setTimeout(saveCfg, 700); };
+const SP_BG = { white: ['#ffffff', '#666666', '#000000'], black: ['#0a0a0a', '#aaaaaa', '#ffffff'], red: [RED, '#ffd5dc', '#ffffff'] };
+const spHas = sp => sp.on && (sp.aid || sp.local || String(sp.name || '').trim());
+/* build the picture: a starting design, the chosen number of players, and the sponsor strip */
+function gTpl() {
+  const S = GFXS(); const P = GFX_PRESETS[S.style]; const [W, H] = GFX_SIZES[P.size]; let layers = P.build();
+  if (S.style === 'final' || S.style === 'story') {
+    const n = Math.max(0, Math.min(8, +S.perf[S.style] || 0));
+    if (!n) layers = layers.filter(L => L.t !== 'perf' && L.text !== 'TOP PERFORMERS'); else layers.forEach(L => { if (L.t === 'perf') L.n = n; });
+  }
+  const sp = S.sp;
+  if (spHas(sp)) {
+    const sh = Math.round(H * (H > W * 1.3 ? .07 : .1)); const k = (H - sh) / H; const by = H - sh; const [bg, lc, nc] = SP_BG[sp.bg] || SP_BG.white;
+    layers.forEach(L => { if (L.t === 'stripes') return; L.y = Math.round(L.y * k); if (L.t !== 'text') L.h = Math.round(L.h * k); if (L.size) L.size = Math.round(L.size * k); });
+    const lw = String(sp.label || '').trim() ? Math.round(W * .3) : 0; const ax = 60 + (lw ? lw + 30 : 0);
+    layers.push(gR(0, by, W, sh, bg), gR(0, by, W, 6, RED));
+    if (lw) layers.push(gT(sp.label, 60, by + (sh - sh * .26 * 1.1) / 2 + 3, lw, Math.round(sh * .26), { font: 'Oswald', weight: 600, color: lc }));
+    if (sp.aid || sp.local) layers.push(gI('upload', ax, by + Math.round(sh * .16) + 3, W - ax - 60, Math.round(sh * .68), { aid: sp.aid || undefined, local: sp.local || undefined, align: lw ? 'left' : 'center' }));
+    else layers.push(gT(sp.name, ax, by + (sh - sh * .42 * 1.1) / 2 + 3, W - ax - 60, Math.round(sh * .42), { color: nc, align: lw ? 'left' : 'center' }));
+  }
+  return { size: P.size, pick: P.pick, bg: '#0a0a0a', layers };
+}
+
+/* ---------- data for the fields ---------- */
+function gfxGames() { const g0 = UI.gfxG && DB.games[UI.gfxG]; const tid = g0 && !g0.del && sportOf(g0) === UI.sport ? g0.team : teamId(); return gamesFor(tid).filter(g => !g.sum); }
+function gfxGame(tpl) {
+  const list = gfxGames(); const pick = UI.gfxG && list.find(g => g.id === UI.gfxG); if (pick) return pick;
+  if (tpl && tpl.pick === 'next') { const t = todayStr(); return list.find(g => g.status !== 'final' && (g.date || '9') >= t) || list.filter(g => g.status === 'final').pop() || list[0] || null; }
+  return list.filter(g => g.status === 'final' || g.status === 'live').pop() || list[0] || null;
+}
+function gfxData(g, pid) {
+  const sp = g ? sportOf(g) : UI.sport; const S = SPORTS[sp]; let T, perf = [], per = '', fin, usW, opW, usLogo = logoFor('us'), opLogo = null, playerOpts = [];
+  const lvOf = tid => { const lv = String(tid || '').split('_')[1]; return lv && lv !== 'V' ? ' · ' + (LEVELS[lv] || lv) : ''; };
+  if (!g) {
+    fin = true; usW = true; opW = false; per = 'Q1 10-8   Q2 12-9   Q3 9-12   Q4 11-9';
+    perf = [{ p: { num: '3', first: 'Avery', last: 'Lopez' }, big: '24 PTS', sub: '8 REB · 4 AST' }, { p: { num: '21', first: 'Kenzie', last: 'Hart' }, big: '12 REB', sub: '10 PTS · 3 BLK' }, { p: { num: '5', first: 'Jordan', last: 'Reyes' }, big: '6 AST', sub: '9 PTS · 3 STL' }, { p: { num: '14', first: 'Riley', last: 'Cole' }, big: '11 PTS', sub: '3 3PM' }];
+    T = { US: 'Shallowater', MASCOT: mascot(sp), OPP: 'Idalou', US_SCORE: 42, OPP_SCORE: 38, STATUS: 'FINAL', WL: 'WIN', VS: 'vs', OPP_SITE: 'at Shallowater', RECORD: '12-4', DIST_RECORD: '5-1', DATE: fmtDate(todayStr()), DATE_LONG: fmtDate(todayStr(), 1), TIME: '7:00 PM', VENUE: 'Mustang Gym', TIME_PLACE: '7:00 PM · Mustang Gym', DETAILS: fmtDate(todayStr(), 1) + ' · District', ROUND: '', SPORT: S.name, SPORT_LEVEL: S.name, SEASON: seasonName(UI.season) };
+    opLogo = logoFor(oppKey('Idalou'));
+  } else {
+    const K = KN[kindOf(g)]; const b = boxOf(g); const pm = pmap(g.team); const L = K.lines(g, b, pm) || [];
+    fin = g.status === 'final'; usW = b.score.us > b.score.op; opW = b.score.op > b.score.us; opLogo = logoFor(oppKey(g.opp));
+    perf = L.map(x => ({ p: pm[x.pid], big: x.big || '', sub: x.sub || '', pid: x.pid })).filter(x => x.p);
+    playerOpts = perf.map(x => x.p);
+    (team(g.team).roster || []).forEach(p => { if (!playerOpts.includes(p)) playerOpts.push(p); });
+    try { per = K.setScore ? b.sets.filter(s => s.us + s.op).map(s => s.us + '-' + s.op).join('   ') : kindOf(g) === 'dia' ? `R ${b.score.us}-${b.score.op}   H ${b.tm.H.us}-${b.tm.H.op}   E ${b.tm.E.us}-${b.tm.E.op}` : b.line.us.map((v, i) => `${perLabel(g, i + 1)} ${v}-${b.line.op[i]}`).join('   '); } catch (e) { per = ''; }
+    const r = record(g.team); const opp = g.opp || 'Opponent';
+    const place = g.venue || (g.ha === 'H' ? 'Shallowater' : g.ha === 'A' ? opp : 'Neutral site');
+    const se = String(g.team).split('_')[2];
+    T = { US: 'Shallowater', MASCOT: mascot(sp), OPP: opp, US_SCORE: b.score.us, OPP_SCORE: b.score.op, STATUS: fin ? 'FINAL' : g.status === 'live' ? 'IN PROGRESS' : 'GAME DAY', WL: fin ? (usW ? 'WIN' : opW ? 'LOSS' : 'TIE') : '', VS: g.ha === 'A' ? 'at' : 'vs', OPP_SITE: g.ha === 'H' ? 'at Shallowater' : g.ha === 'A' ? 'home' : (g.venue || 'neutral site'),
+      RECORD: recStr(r), DIST_RECORD: recStr(r, 1), DATE: g.date ? fmtDate(g.date) : 'TBD', DATE_LONG: g.date ? fmtDate(g.date, 1) : 'TBD', TIME: fmtTime(g.time), VENUE: g.venue || '', TIME_PLACE: [fmtTime(g.time), place].filter(Boolean).join(' · '),
+      DETAILS: [g.date ? fmtDate(g.date, 1) : '', g.dist ? 'District' : '', g.round || ''].filter(Boolean).join(' · '), ROUND: g.round || '', SPORT: S.name, SPORT_LEVEL: S.name + lvOf(g.team), SEASON: se ? seasonName(+se || se) : '' };
+  }
+  const pk = (pid && perf.find(x => x.pid === pid)) || (pid && playerOpts.find(p => p.id === pid) && { p: playerOpts.find(p => p.id === pid), big: '', sub: '' }) || perf[0] || null;
+  const P = pk ? pk.p : null;
+  Object.assign(T, { PLAYER: P ? P.first + ' ' + P.last : 'Player Name', PLAYER_FIRST: P ? P.first : 'Player', PLAYER_LAST: P ? P.last : 'Name', PLAYER_NUM: P ? P.num : '00', PLAYER_STAT: pk ? pk.big : '', PLAYER_LINE: pk ? pk.sub : '' });
+  return { g, T, perf, per, fin, usW, opW, usLogo, opLogo, ssnLogo: DB.config.logo || null, playerOpts, pid: P ? (P.id || null) : null };
+}
+const gTok = (s, D) => String(s || '').replace(/\{([A-Z_]+)\}/g, (m, k) => k in D.T ? String(D.T[k] ?? '') : m);
+
+/* ---------- drawing ---------- */
+const GIMG = {};
+function gImg(src) {
+  if (!src) return null; let e = GIMG[src];
+  if (!e) { e = GIMG[src] = { img: new Image(), ok: false }; e.p = new Promise(res => { e.img.onload = () => { e.ok = true; res(); }; e.img.onerror = () => res(); }); if (!/^data:/.test(src)) e.img.crossOrigin = 'anonymous'; e.img.src = src; }
+  return e;
+}
+const gUpSrc = L => L.aid ? (window.SSN_ASSETS ? window.SSN_ASSETS.src(L.aid) : '/_blob/' + L.aid) : L.local ? LS.get('ssngfx:' + L.local) : null;
+const gSrc = (L, D) => L.src === 'ssn' ? D.ssnLogo : L.src === 'us' ? D.usLogo : L.src === 'opp' ? D.opLogo : L.src === 'upload' ? gUpSrc(L) : null;
+const gFam = f => `'${f || 'Oswald'}', Oswald, Impact, 'Arial Narrow', sans-serif`;
+const gVisible = (L, D) => L.on !== false && (!L.when || (L.when === 'final' ? D.fin : L.when === 'notfinal' ? !D.fin : L.when === 'usWin' ? D.fin && D.usW : L.when === 'opWin' ? D.fin && D.opW : true));
+function gTextLines(L, D) { let s = gTok(L.text, D); if (L.upper) s = s.toUpperCase(); return s.split('\n'); }
+const gTextH = L => Math.max(1, String(L.text || '').split('\n').length) * L.size * (L.lh || 1.1);
+async function gfxPrepare(tpl, D) {
+  const waits = [];
+  const fonts = new Set(); tpl.layers.forEach(L => { if (L.font) fonts.add(L.font + '|' + (L.weight || 700)); if (L.t === 'perf') { fonts.add((L.font || 'Oswald') + '|600'); fonts.add('Barlow|500'); } });
+  fonts.forEach(k => { const [f, w] = k.split('|'); if (f !== 'Arial' && f !== 'Impact') { try { ensureBugFont(f); } catch (e) { } } try { waits.push(document.fonts.load(`${w} 40px '${f}'`)); } catch (e) { } });
+  tpl.layers.forEach(L => { if (L.t === 'img') { const e = gImg(gSrc(L, D)); if (e && !e.ok) waits.push(e.p); } });
+  if (waits.length) await Promise.race([Promise.all(waits).catch(() => { }), new Promise(r => setTimeout(r, 2500))]);
+}
+function gfxPaint(cv, tpl, D) {
+  const [W, H] = GFX_SIZES[tpl.size] || GFX_SIZES.sq; if (cv.width !== W) cv.width = W; if (cv.height !== H) cv.height = H;
+  const c = cv.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, H);
+  if (tpl.bg && tpl.bg !== 'transparent') { c.fillStyle = tpl.bg; c.fillRect(0, 0, W, H); }
+  tpl.layers.forEach(L => { if (!gVisible(L, D)) return; c.save(); try { gfxLayer(c, L, D); } catch (e) { console.warn('layer', e); } c.restore(); });
+}
+function gfxLayer(c, L, D) {
+  const dim = L.dim && D.fin && ((L.dim === 'us' && D.opW) || (L.dim === 'op' && D.usW));
+  c.globalAlpha = Math.max(0, Math.min(1, (L.op ?? 100) / 100)) * (dim ? .45 : 1);
+  const { x, y, w } = L; const h = L.t === 'text' ? gTextH(L) : L.h;
+  if (L.t === 'rect') {
+    const s = +L.slant || 0; const r = Math.min(+L.r || 0, w / 2, h / 2);
+    c.beginPath();
+    if (s) { c.moveTo(x, y); c.lineTo(x + w, y); c.lineTo(x + w, y + h - Math.max(0, s)); c.lineTo(x, y + h - Math.max(0, -s)); c.closePath(); }
+    else if (r > 0 && c.roundRect) c.roundRect(x, y, w, h, r); else c.rect(x, y, w, h);
+    c.fillStyle = L.fill; c.fill(); if (+L.bw > 0) { c.lineWidth = +L.bw; c.strokeStyle = L.bc; c.stroke(); }
+  } else if (L.t === 'stripes') {
+    c.beginPath(); c.rect(x, y, w, h); c.clip(); c.strokeStyle = L.color; c.lineWidth = +L.lw || 2; const g = Math.max(4, +L.gap || 28);
+    for (let k = x - h; k < x + w; k += g) { c.beginPath(); c.moveTo(k, y); c.lineTo(k + h, y + h); c.stroke(); }
+  } else if (L.t === 'img') {
+    const e = gImg(gSrc(L, D)); if (!e || !e.ok) return; const im = e.img; const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height; if (!iw || !ih) return;
+    const sc = L.fit === 'cover' ? Math.max(w / iw, h / ih) : L.fit === 'stretch' ? null : Math.min(w / iw, h / ih);
+    if (!sc) { c.drawImage(im, x, y, w, h); return; }
+    const dw = iw * sc, dh = ih * sc; const dx = L.align === 'left' ? x : L.align === 'right' ? x + w - dw : x + (w - dw) / 2; const dy = y + (h - dh) / 2;
+    if (L.fit === 'cover') { c.beginPath(); if (+L.r > 0 && c.roundRect) c.roundRect(x, y, w, h, +L.r); else c.rect(x, y, w, h); c.clip(); }
+    c.drawImage(im, dx, dy, dw, dh);
+  } else if (L.t === 'text') {
+    const lines = gTextLines(L, D); let size = +L.size || 40; const font = s => `${L.italic ? 'italic ' : ''}${L.weight || 700} ${s}px ${gFam(L.font)}`;
+    c.font = font(size); try { c.letterSpacing = (L.ls || 0) + 'px'; } catch (e) { }
+    if (L.fit) { while (size > 8 && Math.max(...lines.map(t => c.measureText(t).width)) > w) { size -= Math.max(1, Math.round(size * .04)); c.font = font(size); } }
+    c.textBaseline = 'middle'; c.textAlign = L.align || 'left'; const ax = L.align === 'center' ? x + w / 2 : L.align === 'right' ? x + w : x;
+    const lh = (L.size || 40) * (L.lh || 1.1);
+    if (L.shadow) { c.shadowColor = 'rgba(0,0,0,.65)'; c.shadowBlur = size * .14; c.shadowOffsetY = size * .05; }
+    lines.forEach((t, i) => {
+      const ty = y + i * lh + lh / 2 + size * .04;
+      if (+L.sw > 0) { c.lineJoin = 'round'; c.lineWidth = +L.sw * (L.hollow ? 1 : 2); c.strokeStyle = L.stroke || '#000'; c.strokeText(t, ax, ty); if (L.hollow) return; c.shadowColor = 'transparent'; }
+      if (!L.hollow) { c.fillStyle = L.color; c.fillText(t, ax, ty); }
+    });
+  } else if (L.t === 'perf') {
+    const rows = D.perf.slice(0, Math.max(1, Math.min(8, +L.n || 2))); const n = rows.length; if (!n) return;
+    const cols = n > 3 && w >= 800 && h < w * .45 ? 2 : 1; const per = Math.ceil(n / cols); const gap = cols > 1 ? 50 : 0; const cw = (w - gap * (cols - 1)) / cols; const rh = h / per;
+    const s = Math.min(+L.size || 44, rh / 1.75); c.textBaseline = 'alphabetic';
+    rows.forEach((r, i) => {
+      const cx = x + Math.floor(i / per) * (cw + gap), ry = y + (i % per) * rh; const p = r.p; const nm = `#${p.num} ${p.first} ${p.last}`.toUpperCase();
+      c.textAlign = 'right'; c.fillStyle = L.accent; c.font = `700 ${Math.round(s * 1.08)}px ${gFam(L.font)}`; c.fillText(r.big, cx + cw, ry + s); const bw = c.measureText(r.big).width;
+      c.textAlign = 'left'; c.fillStyle = L.color; let ns = s; c.font = `600 ${ns}px ${gFam(L.font)}`; while (ns > 10 && c.measureText(nm).width > cw - bw - 24) { ns -= 1; c.font = `600 ${ns}px ${gFam(L.font)}`; } c.fillText(nm, cx, ry + s);
+      c.fillStyle = L.sub; let ss = Math.round(s * .62); c.font = `500 ${ss}px Barlow, Arial, sans-serif`; while (ss > 9 && c.measureText(r.sub).width > cw) { ss -= 1; c.font = `500 ${ss}px Barlow, Arial, sans-serif`; } c.fillText(r.sub, cx, ry + s + s * .85);
+    });
+  } else if (L.t === 'line') {
+    if (L.band !== false) { c.fillStyle = L.fill; c.fillRect(x, y, w, h); }
+    const pad = L.pad ?? 60; let s = +L.size || 40; const f = sz => `${L.weight || 600} ${sz}px ${gFam(L.font)}`; c.font = f(s);
+    while (s > 10 && c.measureText(D.per).width > w - pad * 2) { s -= 2; c.font = f(s); }
+    c.fillStyle = L.color; c.textBaseline = 'middle'; c.textAlign = L.align || 'left'; c.fillText(D.per, L.align === 'center' ? x + w / 2 : L.align === 'right' ? x + w - pad : x + pad, y + h / 2 + s * .04);
+  }
+}
+
+/* ---------- the tab ---------- */
+function vGfx() {
+  const S = GFXS(); const tpl = gTpl(); const g = gfxGame(tpl); const D = gfxData(g, UI.gfxP); const list = gfxGames(); const [W, H] = GFX_SIZES[tpl.size]; const sp = S.sp;
+  const nMax = S.style === 'story' ? 8 : 6;
+  setTimeout(gfxAfter, 0);
+  return `<div class="row" style="justify-content:space-between;align-items:flex-end;margin-bottom:12px"><div><h1 style="margin:0">Graphics</h1><p class="muted small" style="margin:4px 0 0">Social posts filled in from your games. Your sponsor and settings save and sync to every staff device.</p></div>
+      <div class="row"><button class="btn" data-a="gxcopy">Copy image</button><button class="btn red" data-a="gxdl">Download PNG</button></div></div>
+    <div class="bugdes"><div class="bugprev">
+      <div class="gfxwrap" style="aspect-ratio:${W}/${H};max-width:min(100%, calc(74vh * ${W} / ${H}))"><canvas id="gfxCv" width="${W}" height="${H}"></canvas></div>
+      <p class="small muted" style="margin:6px 0 0">${g ? `Showing ${esc(SPORTS[sportOf(g)].name)} ${vs(g)} ${esc(g.opp || 'TBD')}, ${esc(g.date ? fmtDate(g.date) : 'TBD')}.` : 'No games for this team yet, so sample numbers are shown.'}</p></div>
+    <div class="bugctl">
+      <section class="panel"><h3>Graphic</h3>
+        <div class="opts">${GFX_STYLES.map(([k, n, z]) => `<button class="opt" data-a="gxstyle" data-v="${k}" aria-pressed="${S.style === k}" style="text-align:left;line-height:1.2">${n}<br><span class="small" style="opacity:.75;text-transform:none;font-weight:500">${z}</span></button>`).join('')}</div>
+        <label style="margin-top:10px">Game<select data-c="gxgame"><option value="">${list.length ? (tpl.pick === 'next' ? 'Next game (automatic)' : 'Latest result (automatic)') : 'No games yet (sample numbers)'}</option>${list.map(x => `<option value="${x.id}" ${UI.gfxG === x.id ? 'selected' : ''}>${esc((x.date ? fmtDate(x.date) : 'TBD') + ' · ' + vs(x) + ' ' + (x.opp || 'TBD') + (x.status === 'final' ? ' · Final ' + boxOf(x).score.us + '-' + boxOf(x).score.op : x.status === 'live' ? ' · Live' : ''))}</option>`).join('')}</select></label>
+        ${S.style === 'potg' ? `<label style="margin-top:10px">Player<select data-c="gxplayer">${D.playerOpts.length ? D.playerOpts.map(p => `<option value="${p.id}" ${D.pid === p.id ? 'selected' : ''}>#${esc(p.num)} ${esc(p.first + ' ' + p.last)}</option>`).join('') : '<option>No roster yet</option>'}</select></label><p class="small muted" style="margin:4px 0 0">Best performer is picked first.</p>` : ''}
+        <p class="small muted">Switch sports and school years with the buttons at the top of the page.</p></section>
+      ${S.style === 'final' || S.style === 'story' ? `<section class="panel"><h3>Top performers</h3><p class="small muted" style="margin-top:0">How many players to list, best first.</p>
+        <div class="opts">${Array.from({ length: nMax + 1 }, (_, i) => `<button class="opt" data-a="gxperf" data-v="${i}" aria-pressed="${+S.perf[S.style] === i}">${i || 'None'}</button>`).join('')}</div></section>` : ''}
+      <section class="panel"><h3>Sponsor</h3>
+        <label class="row" style="color:var(--ink);gap:8px;font-weight:600"><input type="checkbox" data-gs="on" ${sp.on ? 'checked' : ''}> Show a sponsor on the graphics</label>
+        <div class="row" style="margin-top:10px;align-items:center;gap:10px;flex-wrap:wrap">${sp.aid || sp.local ? `<span style="display:inline-grid;place-items:center;width:120px;height:56px;border-radius:8px;background:#fff;border:1px solid var(--line)"><img id="spThumb" alt="Sponsor logo" style="max-width:110px;max-height:48px"></span><button class="btn sm" data-a="gxspup">Replace logo</button><button class="btn sm" data-a="gxspdel">Remove logo</button>` : `<button class="btn red sm" data-a="gxspup">Upload sponsor logo</button>`}</div>
+        ${sp.local ? '<p class="small" style="color:var(--warn)">Logo is saved on this device only.</p>' : ''}
+        <label style="margin-top:10px">Sponsor name<input data-gs="name" value="${esc(sp.name || '')}" placeholder="e.g. Lubbock Ford"></label><p class="small muted" style="margin:4px 0 0">Shown when there’s no logo.</p>
+        <label style="margin-top:10px">Label<input data-gs="label" value="${esc(sp.label || '')}" placeholder="PRESENTED BY"></label>
+        <div class="fl">Strip color</div><div class="opts">${[['white', 'White'], ['black', 'Black'], ['red', 'Red']].map(([k, l]) => `<button class="opt" data-a="gxspbg" data-v="${k}" aria-pressed="${sp.bg === k}">${l}</button>`).join('')}</div></section>
+    </div></div>`;
+}
+let GSEQ = 0;
+async function gfxRedraw() {
+  const cv = $('#gfxCv'); if (!cv) return; const tpl = gTpl(); const seq = ++GSEQ; const D = gfxData(gfxGame(tpl), UI.gfxP);
+  gfxPaint(cv, tpl, D); await gfxPrepare(tpl, D); if (seq !== GSEQ) return; gfxPaint(cv, tpl, D);
+  const sp = GFXS().sp; const th = $('#spThumb'); if (th) { const src = gUpSrc(sp); if (src) th.src = src; }
+  if (spHas(sp) && sp.aid && !gUpSrc(sp)) setTimeout(() => { if (UI.view === 'gfx') gfxRedraw(); }, 700);
+}
+try { document.fonts.addEventListener('loadingdone', () => { if (UI.view === 'gfx') gfxRedraw(); }); } catch (e) { }
+function gfxAfter() { if (UI.view === 'gfx') gfxRedraw(); }
+A.gfx = d => { const g = DB.games[d.id]; if (g) { UI.sport = sportOf(g); UI.gfxG = g.id; } UI.view = 'gfx'; saveUI(); render(); };
+A.gxstyle = d => { GFXS().style = d.v; UI.gfxP = null; gfxSave(); render(); };
+A.gxperf = d => { const S = GFXS(); S.perf[S.style] = +d.v; gfxSave(); render(); };
+A.gxspbg = d => { GFXS().sp.bg = d.v; gfxSave(); render(); };
+A.gxgame = (d, el) => { UI.gfxG = el.value || null; UI.gfxP = null; render(); };
+A.gxplayer = (d, el) => { UI.gfxP = el.value || null; gfxRedraw(); };
+A.gxspdel = () => { const sp = GFXS().sp; const old = sp.aid; if (sp.local) { try { localStorage.removeItem('ssngfx:' + sp.local); } catch (er) { } } delete sp.aid; delete sp.local; gfxSave(1); render(); if (old && ASSETS) ASSETS.delete(old).catch(() => { }); };
+A.gxspup = () => { let f = $('#gfxImgIn'); if (!f) { f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.id = 'gfxImgIn'; f.hidden = true; document.body.appendChild(f); f.addEventListener('change', gfxUpload); } f.click(); };
+async function gfxUpload(e) {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return; if (!/^image\//.test(f.type)) return toast('Pick an image file (PNG, JPG, WebP or SVG)');
+  const sp = GFXS().sp; const old = sp.aid;
+  if (ASSETS) {
+    toast('Uploading logo…');
+    try { const r = await ASSETS.upload(f); sp.aid = r.id; delete sp.local; sp.on = true; gfxSave(1); render(); toast('Sponsor logo saved'); if (old && old !== r.id) { try { await ASSETS.delete(old); } catch (er) { } } return; }
+    catch (er) { if (er && er.code === 'too_large') return toast('That file is too big. Use a smaller image (under about 5 MB).'); toast('Cloud upload failed; keeping it on this device instead.'); }
+  }
+  const rd = new FileReader(); rd.onload = () => { if (!LS.set('ssngfx:sponsor', rd.result)) return toast('That image is too big to keep on this device. Try a smaller one.'); sp.local = 'sponsor'; delete sp.aid; sp.on = true; gfxSave(1); render(); toast('Sponsor logo saved on this device'); }; rd.readAsDataURL(f);
+}
+async function gfxBlob() { const tpl = gTpl(); const D = gfxData(gfxGame(tpl), UI.gfxP); await gfxPrepare(tpl, D); const cv = document.createElement('canvas'); gfxPaint(cv, tpl, D); return new Promise(res => { try { cv.toBlob(b => res(b), 'image/png'); } catch (e) { res(null); } }); }
+const gfxFile = () => { const tpl = gTpl(); const g = gfxGame(tpl); const st = GFX_STYLES.find(s => s[0] === GFXS().style); return fileSafe(`SSN ${SPORTS[g ? sportOf(g) : UI.sport].short} ${g ? (g.opp || '') + ' ' + (g.date || '') : 'sample'} ${st[1]} ${st[2]}`) + '.png'; };
+A.gxdl = async () => { const b = await gfxBlob(); if (!b) return toast('Couldn’t make the image. Try uploading the sponsor logo again.'); saveFile(gfxFile(), b, 'image/png'); };
+A.gxcopy = async () => {
+  try { if (!window.ClipboardItem || !navigator.clipboard || !navigator.clipboard.write) throw new Error('no'); await navigator.clipboard.write([new ClipboardItem({ 'image/png': gfxBlob().then(b => b || Promise.reject()) })]); toast('Image copied. Paste it into your post.'); }
+  catch (e) { toast('This browser can’t copy images. Use Download PNG instead.'); }
+};
+document.addEventListener('input', e => {
+  const t = e.target; if (UI.view !== 'gfx' || !t.dataset || !t.dataset.gs) return; const sp = GFXS().sp; const k = t.dataset.gs;
+  sp[k] = t.type === 'checkbox' ? t.checked : t.value; gfxSave(); gfxRedraw();
+});
+{ const st = document.createElement('style'); st.textContent = `.gfxwrap{position:relative;width:100%;margin:0 auto;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:#111}.gfxwrap canvas{position:absolute;inset:0;width:100%;height:100%;display:block}`; document.head.appendChild(st); }
+
 /* ===== HUDL REPORT IMPORT ===== */
 const HU = (() => {
   const F = (k, lab, al, g) => ({ k, lab, al: al.map(a => a.toUpperCase().replace(/[\s._()]/g, '')), g });
@@ -3363,63 +3622,7 @@ MODALS.recap = m => `<h2>Game recap <button class="btn sm ghost" data-a="mclose"
 A.recapcopy = () => copyText($('#recapTxt').value);
 A.recapre = () => { M.txt = recapText(DB.games[M.id]); renderModal(); };
 
-/* --- social graphics (canvas) --- */
-A.gfx = d => { const g = DB.games[d.id]; const b = boxOf(g); const L = KN[kindOf(g)].lines(g, b, pmap(g.team)); openModal({ type: 'gfx', id: d.id, kind: 'sq', pid: L[0] ? L[0].pid : null }); };
-MODALS.gfx = m => { const g = DB.games[m.id]; const b = boxOf(g); const pm = pmap(g.team); const L = KN[kindOf(g)].lines(g, b, pm);
-  return `<h2>Social graphics <button class="btn sm ghost" data-a="mclose">Close</button></h2><div class="opts">${opt('mset', 'sq', m.kind === 'sq', 'Final · square', 'data-f="kind"')}${opt('mset', 'st', m.kind === 'st', 'Final · story', 'data-f="kind"')}${opt('mset', 'pg', m.kind === 'pg', 'Player of the game', 'data-f="kind"')}</div>
-  ${m.kind === 'pg' ? `<div class="fl">Player (ranked by game impact)</div>${mchips('pid', false, L.map(x => pm[x.pid]).filter(Boolean))}` : ''}
-  <div style="margin-top:12px;text-align:center"><canvas id="gfxc" style="width:100%;max-width:${m.kind === 'st' ? 300 : 460}px;border-radius:8px;border:1px solid var(--line)"></canvas></div>
-  <div class="mfoot"><button class="btn red" data-a="gfxsave">Download PNG</button></div>`; };
-MODAL_AFTER.gfx = m => drawGfx($('#gfxc'), DB.games[m.id], m.kind, m.pid);
-let logoImg = null, logoSrc = null;
-function getLogo() { return new Promise(res => { if (!DB.config.logo) return res(null); if (logoSrc === DB.config.logo && logoImg) return res(logoImg); const i = new Image(); i.onload = () => { logoImg = i; logoSrc = DB.config.logo; res(i); }; i.onerror = () => res(null); i.src = DB.config.logo; }); }
-async function drawGfx(cv, g, kind, pid) {
-  if (!cv) return;
-  try { await Promise.all([document.fonts.load('700 100px Oswald'), document.fonts.load('600 40px Barlow')]); } catch (e) { }
-  const W = 1080, H = kind === 'st' ? 1920 : 1080; cv.width = W; cv.height = H; const c = cv.getContext('2d');
-  const sp = sportOf(g); const K = KN[kindOf(g)]; const b = boxOf(g); const pm = pmap(g.team); const L = K.lines(g, b, pm);
-  const D = "Oswald, Impact, 'Arial Narrow', sans-serif", T = "Barlow, Arial, sans-serif";
-  const fit = (txt, size, maxW, weight = 700, fam = D) => { let s = size; c.font = `${weight} ${s}px ${fam}`; while (c.measureText(txt).width > maxW && s > 20) { s -= 2; c.font = `${weight} ${s}px ${fam}`; } return s; };
-  c.fillStyle = '#0a0a0a'; c.fillRect(0, 0, W, H);
-  c.save(); c.globalAlpha = .06; c.strokeStyle = '#fff'; c.lineWidth = 2; for (let x = -H; x < W; x += 28) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x + H, H); c.stroke(); } c.restore();
-  c.fillStyle = '#C8102E'; c.beginPath(); c.moveTo(0, 0); c.lineTo(W, 0); c.lineTo(W, 150); c.lineTo(0, 210); c.closePath(); c.fill();
-  const logo = await getLogo();
-  if (logo) { const lh = 110, lw = logo.width * lh / logo.height; c.drawImage(logo, 60, 30, lw, lh); }
-  else { c.save(); c.translate(60, 40); c.transform(1, 0, -.18, 1, 0, 0); c.fillStyle = '#000'; c.fillRect(0, 0, 190, 100); c.restore(); c.fillStyle = '#fff'; c.font = `700 72px ${D}`; c.fillText('SSN', 74, 116); }
-  c.fillStyle = '#fff'; c.font = `600 34px ${D}`; c.textAlign = 'right'; c.fillText('SHALLOWATER SPORTS NETWORK', W - 60, 80); c.font = `500 30px ${T}`; c.fillText(SPORTS[sp].name.toUpperCase() + (g.team.split('_')[1] !== 'V' ? ' · ' + LEVELS[g.team.split('_')[1]].toUpperCase() : ''), W - 60, 122); c.textAlign = 'left';
-  const usW = b.score.us > b.score.op, opW = b.score.op > b.score.us; const fin = g.status === 'final';
-  if (kind === 'pg') {
-    const id = pid || (L[0] && L[0].pid); const p = pm[id]; const x = L.find(l => l.pid === id) || { big: '', sub: '', txt: '' };
-    c.fillStyle = '#fff'; c.font = `700 60px ${D}`; c.fillText('PLAYER OF THE GAME', 60, 300);
-    c.fillStyle = '#C8102E'; c.fillRect(60, 320, 220, 8);
-    c.save(); c.font = `700 520px ${D}`; c.textAlign = 'right'; c.lineWidth = 6; c.strokeStyle = '#C8102E'; c.globalAlpha = .9; c.strokeText(p ? p.num : '', W - 40, 800); c.restore();
-    c.fillStyle = '#fff'; const nm = p ? (p.first + ' ' + p.last).toUpperCase() : 'SELECT A PLAYER'; fit(p ? p.first.toUpperCase() : '', 70, 620); c.fillText(p ? p.first.toUpperCase() : '', 60, 470); fit(p ? p.last.toUpperCase() : nm, 130, 640); c.fillText(p ? p.last.toUpperCase() : nm, 60, 600);
-    c.fillStyle = '#C8102E'; fit(x.big || '', 110, W - 120); c.fillText(x.big || '', 60, 760);
-    c.fillStyle = '#ddd'; c.font = `600 40px ${T}`; c.fillText(x.sub || '', 60, 830);
-    c.fillStyle = '#fff'; c.fillRect(0, H - 180, W, 180); c.fillStyle = '#000'; fit(`${fin ? 'FINAL' : 'LIVE'}  SHALLOWATER ${b.score.us}  ·  ${(g.opp || 'OPPONENT').toUpperCase()} ${b.score.op}`, 50, W - 120); c.fillText(`${fin ? 'FINAL' : 'LIVE'}  SHALLOWATER ${b.score.us}  ·  ${(g.opp || 'OPPONENT').toUpperCase()} ${b.score.op}`, 60, H - 100);
-    c.font = `500 30px ${T}`; c.fillStyle = '#333'; c.fillText(`${fmtDate(g.date, 1)}${g.dist ? ' · District' : ''}${g.round ? ' · ' + g.round : ''}`, 60, H - 52);
-    return;
-  }
-  const Lc = kind === 'st' ? { fz: 120, top: 400, y1: 540, sh: 230, gap: 280, nz: 92, pn: 4, pg: 120 } : { fz: 72, top: 282, y1: 326, sh: 158, gap: 166, nz: 68, pn: 2, pg: 96 };
-  c.fillStyle = '#fff'; c.font = `700 ${Lc.fz}px ${D}`; c.fillText(fin ? 'FINAL' : 'IN PROGRESS', 60, Lc.top - (kind === 'st' ? 0 : 12));
-  c.font = `500 32px ${T}`; c.fillStyle = '#bbb'; c.fillText(`${fmtDate(g.date, 1)}${g.dist ? ' · District' : ''}${g.round ? ' · ' + g.round : ''}`, 60, Lc.top + (kind === 'st' ? 56 : 22));
-  const row = (y, name, sub, score, win) => {
-    c.fillStyle = win || !fin ? '#fff' : '#8a8a8a'; c.textAlign = 'right'; c.font = `700 ${Lc.sh}px ${D}`; c.fillText(String(score), W - 60, y + Lc.sh * .8); const sw = c.measureText(String(score)).width; c.textAlign = 'left';
-    fit(name.toUpperCase(), Lc.nz, W - 180 - sw); c.fillText(name.toUpperCase(), 60, y + Lc.nz * 1.05); c.font = `500 30px ${T}`; c.fillStyle = '#999'; c.fillText(sub, 60, y + Lc.nz * 1.05 + 42);
-    if (win && fin) { c.fillStyle = '#C8102E'; c.fillRect(30, y + 14, 12, Lc.nz * 1.05); }
-  };
-  const y1 = Lc.y1, gap = Lc.gap;
-  row(y1, 'Shallowater', mascot(sp) + ' · ' + recStr(record(g.team)), b.score.us, usW);
-  c.fillStyle = '#2a2a2a'; c.fillRect(60, y1 + gap - 16, W - 120, 3);
-  row(y1 + gap, g.opp || 'Opponent', g.ha === 'H' ? 'at Shallowater' : g.ha === 'A' ? 'home' : (g.venue || 'neutral site'), b.score.op, opW);
-  let y = y1 + gap * 2;
-  const per = K.setScore ? b.sets.filter(s => s.us + s.op).map(s => s.us + '-' + s.op).join('   ') : kindOf(g) === 'dia' ? `R ${b.score.us}-${b.score.op}   H ${b.tm.H.us}-${b.tm.H.op}   E ${b.tm.E.us}-${b.tm.E.op}` : b.line.us.map((v, i) => `${perLabel(g, i + 1)} ${v}-${b.line.op[i]}`).join('   ');
-  c.fillStyle = '#C8102E'; c.fillRect(0, y, W, 76); c.fillStyle = '#fff'; fit(per, 40, W - 120, 600); c.fillText(per, 60, y + 52); y += 76 + 56;
-  if (L.length) { c.fillStyle = '#fff'; c.font = `600 32px ${D}`; c.fillText('TOP PERFORMERS', 60, y); }
-  L.slice(0, Lc.pn).forEach(x => { const p = pm[x.pid]; y += Lc.pg; c.fillStyle = '#fff'; fit(`#${p.num} ${p.first} ${p.last}`.toUpperCase(), 44, 600, 600); c.fillText(`#${p.num} ${p.first} ${p.last}`.toUpperCase(), 60, y); c.textAlign = 'right'; c.fillStyle = '#C8102E'; c.font = `700 48px ${D}`; c.fillText(x.big, W - 60, y); c.textAlign = 'left'; c.fillStyle = '#aaa'; c.font = `500 28px ${T}`; c.fillText(x.sub, 60, y + 38); });
-  c.fillStyle = '#C8102E'; c.fillRect(0, H - 14, W, 14);
-}
-A.gfxsave = () => { const cv = $('#gfxc'); const g = DB.games[M.id]; const name = fileSafe(`SSN ${SPORTS[sportOf(g)].short} ${g.opp} ${g.date} ${{ sq: 'square', st: 'story', pg: 'player' }[M.kind]}`) + '.png'; cv.toBlob(blob => saveFile(name, blob, 'image/png'), 'image/png'); };
+/* social graphics: see 09-gfx.js (Graphics tab) */
 
 /* --- CSV --- */
 const csvCell = v => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
