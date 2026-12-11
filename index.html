@@ -198,6 +198,7 @@ html[data-app=light] .sb.miss{background:#fadde1;color:#5c0d18;border-color:#eea
 .help li{margin-bottom:6px}
 @media(max-width:600px){.sbg{padding:10px}.pad{grid-template-columns:repeat(3,minmax(0,1fr))}.pgrid{grid-template-columns:repeat(auto-fill,minmax(58px,1fr))}table{font-size:13px}th,td{padding:6px 5px}.bname small{display:none}}
 @media print{header.top,.nav,.noprint{display:none!important}}
+.sctbl{border-collapse:collapse;width:100%;min-width:320px}.sctbl th{font-size:12px;font-weight:700;padding:4px 6px;text-align:center;color:var(--muted);white-space:nowrap}.sctbl tbody th{text-align:left;color:var(--ink)}.sctbl td{padding:3px}.sctbl .scin{width:100%;min-width:44px;text-align:center;font-weight:700;padding:8px 4px}
 </style>
 
 </head>
@@ -623,7 +624,7 @@ if (FB.on) {
     'make social graphics or recaps': 'gfx gfxsave recap recapre recapcopy',
     'download the full backup': 'exportjson',
     'copy rosters between years': 'rcopy',
-    'change the schedule': 'gadd gdel gedit gsave gpaste',
+    'change the schedule': 'gadd gdel gedit gsave gpaste gscore gscoresave gscoredel',
     'import Hudl reports': 'hudl hudlback hudlfile hudlgo hudlmap hudlparse hudlpm hudlsheet hudltarget importjson',
     'add or remove school years': 'addSeason addSeasonGo rmSeason rmSeasonGo',
     'edit rosters': 'padd pedit pdel psave rpaste rsave',
@@ -2163,7 +2164,7 @@ function vSched() {
     const res = g.status === 'final' ? result(g) : null;
     return `<tr><td>${g.sum ? '—' : esc(fmtDate(g.date))}${g.time ? '<br><span class="small muted">' + fmtTime(g.time) + '</span>' : ''}</td><td class="nm">${g.sum ? '' : vs(g)} ${esc(g.opp || 'TBD')}${g.venue ? '<br><span class="small muted">' + esc(g.venue) + '</span>' : ''}</td><td>${g.sum ? '—' : { H: 'Home', A: 'Away', N: 'Neutral' }[g.ha]}</td><td>${g.sum ? '—' : g.dist ? '<span class="tag red">District</span>' : 'Non-district'}${g.round ? '<br><span class="small">' + esc(g.round) + '</span>' : ''}</td>
     <td>${g.sum ? `<span class="tag">Season totals · ${esc(g.sumN || 0)} games</span>` : res ? `<span class="tag ${res.r === 'W' ? 'w' : 'l'}">${res.r}</span> <b>${res.us}-${res.op}</b>` : g.status === 'live' ? '<span class="tag red">LIVE</span>' : '—'}</td>
-    <td><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">${g.status !== 'sched' ? `<button class="btn sm" data-a="goBox" data-id="${g.id}">Box</button>` : ''}${g.status !== 'final' ? `<button class="btn sm red" data-a="startGame" data-id="${g.id}">${g.status === 'live' ? 'Resume' : 'Start'}</button>` : ''}<button class="btn sm" data-a="gedit" data-id="${g.id}">Edit</button><button class="btn sm" data-a="gdel" data-id="${g.id}" aria-label="Delete game">✕</button></div></td></tr>`;
+    <td><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">${g.status !== 'sched' ? `<button class="btn sm" data-a="goBox" data-id="${g.id}">Box</button>` : ''}${g.status !== 'final' ? `<button class="btn sm red" data-a="startGame" data-id="${g.id}">${g.status === 'live' ? 'Resume' : 'Start'}</button>` : ''}<button class="btn sm" data-a="gscore" data-id="${g.id}" title="Type in just the final score">Score</button><button class="btn sm" data-a="gedit" data-id="${g.id}">Edit</button><button class="btn sm" data-a="gdel" data-id="${g.id}" aria-label="Delete game">✕</button></div></td></tr>`;
   }).join('')}</tbody></table>` : `<div class="empty">No games yet for ${esc(sp.name)} ${esc(UI.season)}. Add them below.</div>`}</div>
   <div class="row" style="margin-top:12px"><button class="btn red" data-a="hudl">Import from Hudl report</button><span class="small muted">CSV or Excel exports, or a table copied from a Hudl report</span></div>
   <div class="grid g2" style="margin-top:16px"><section class="panel"><h3>Add a game</h3>${gameForm({ date: todayStr(), ha: 'H' }, 'ng')}<div class="row" style="margin-top:12px"><button class="btn red" data-a="gadd">Add game</button></div></section>
@@ -2183,6 +2184,45 @@ A.gpaste = () => {
   lines.forEach(l => { const p = l.split(/\t|,/).map(x => x.trim()); const date = parseAnyDate(p[0]); if (!p[1]) return; const g = newGame(teamId(), { date, opp: p[1], ha: /^a/i.test(p[2] || '') ? 'A' : /^n/i.test(p[2] || '') ? 'N' : 'H', dist: /^d/i.test(p[3] || ''), time: parseTime(p[4]) }); DB.games[g.id] = g; saveGame(g); n++; });
   toast(n + ' game' + (n === 1 ? '' : 's') + ' added'); render();
 };
+/* score only: type in a final score without keeping stats */
+const scoreCols = g => { const k = kindOf(g); return k === 'vb' ? 5 : k === 'dia' ? 7 : 4; };
+A.gscore = d => { const g = DB.games[d.id]; if (!g) return; const b = boxOf(g); const fs = g.ev.filter(e => e.k === 'fs').slice(-1)[0]; const n = scoreCols(g);
+  const has = g.status === 'final' || g.status === 'live';
+  const lu = Array.from({ length: n }, (_, i) => fs && fs.us ? (fs.us[i] ?? '') : ''), lo = Array.from({ length: n }, (_, i) => fs && fs.op ? (fs.op[i] ?? '') : '');
+  openModal({ type: 'gscore', id: g.id, su: has ? b.score.us : '', so: has ? b.score.op : '', lu, lo, hadFs: !!fs, kept: g.ev.some(e => e.k !== 'fs' && e.k !== 'imp') }); };
+MODALS.gscore = m => {
+  const g = DB.games[m.id]; if (!g) return ''; const vb = kindOf(g) === 'vb'; const n = m.lu.length; const lab = i => vb ? 'Set ' + (i + 1) : perLabel(g, i + 1);
+  const cell = (side, i, v) => `<td><input class="scin" inputmode="numeric" data-sc="${side}${i}" value="${esc(v)}" aria-label="${side === 'u' ? 'Shallowater' : esc(g.opp || 'Opponent')} ${lab(i)}"></td>`;
+  return `<h2>Final score <button class="btn sm ghost" data-a="mclose">Close</button></h2>
+    <p class="muted" style="margin-top:-6px">${esc(SPORTS[sportOf(g)].name)} ${vs(g)} <b>${esc(g.opp || 'TBD')}</b>${g.date ? ' · ' + esc(fmtDate(g.date)) : ''}</p>
+    ${m.kept ? `<p class="small" style="color:var(--warn)">Stats were kept live for this game. The score you type here replaces the scoreboard total; player stats stay as they are.</p>` : `<p class="small muted">Use this when you didn’t keep stats. The game is marked Final and counts toward the record. Player stats stay blank.</p>`}
+    ${vb ? `<p class="small muted" style="margin-bottom:4px">Type each set’s score. Sets won are counted for you.</p>` : `<div class="grid g2" style="gap:12px;margin:10px 0"><label>Shallowater<input id="sc_su" inputmode="numeric" value="${esc(m.su)}" style="font-size:28px;font-weight:700;text-align:center"></label><label>${esc(g.opp || 'Opponent')}<input id="sc_so" inputmode="numeric" value="${esc(m.so)}" style="font-size:28px;font-weight:700;text-align:center"></label></div>
+      <div class="fl">${kindOf(g) === 'dia' ? 'Runs by inning' : 'Score by quarter'} <span class="muted" style="text-transform:none;font-weight:500">(optional; the total fills in if you leave it blank)</span></div>`}
+    <div style="overflow-x:auto"><table class="sctbl"><thead><tr><th></th>${m.lu.map((_, i) => `<th>${esc(lab(i))}</th>`).join('')}</tr></thead>
+      <tbody><tr><th>Shallowater</th>${m.lu.map((v, i) => cell('u', i, v)).join('')}</tr><tr><th>${esc(g.opp || 'Opponent')}</th>${m.lo.map((v, i) => cell('o', i, v)).join('')}</tr></tbody></table></div>
+    <div class="mfoot">${m.hadFs ? '<button class="btn" data-a="gscoredel">Remove score</button>' : ''}<button class="btn" data-a="mclose">Cancel</button><button class="btn red" data-a="gscoresave">Save as Final</button></div>`;
+};
+A.gscoresave = () => {
+  const g = DB.games[M.id]; if (!g) return; const vb = kindOf(g) === 'vb'; const n = M.lu.length;
+  const val = id => { const el = document.querySelector(id); const v = el ? el.value.trim() : ''; return v === '' ? '' : num(v); };
+  const lu = Array.from({ length: n }, (_, i) => val(`[data-sc="u${i}"]`)), lo = Array.from({ length: n }, (_, i) => val(`[data-sc="o${i}"]`));
+  let last = -1; for (let i = 0; i < n; i++) if (lu[i] !== '' || lo[i] !== '') last = i;
+  const us = lu.slice(0, last + 1), op = lo.slice(0, last + 1);
+  const fs = { k: 'fs', i: rid(), ts: Date.now(), p: 1, c: null };
+  if (vb) {
+    const sets = us.map((u, i) => [num(u), num(op[i])]).filter(([a, b]) => a + b);
+    if (!sets.length) return toast('Type at least one set score');
+    fs.us = sets.map(x => x[0]); fs.op = sets.map(x => x[1]); fs.su = sets.filter(([a, b]) => a > b).length; fs.so = sets.length - fs.su;
+  } else {
+    let su = val('#sc_su'), so = val('#sc_so');
+    if (us.length) { fs.us = us; fs.op = op; if (su === '') su = sum(us.map(v => v || 0)); if (so === '') so = sum(op.map(v => v || 0)); }
+    if (su === '' || so === '') return toast('Type both scores');
+    fs.su = su; fs.so = so;
+  }
+  g.ev = g.ev.filter(e => e.k !== 'fs'); g.ev.push(fs); g.status = 'final'; save('g', g);
+  closeModal(); render(); toast(`Saved: ${fs.su > fs.so ? 'W' : fs.su < fs.so ? 'L' : 'T'} ${fs.su}-${fs.so} vs ${g.opp || 'opponent'}`);
+};
+A.gscoredel = () => { const g = DB.games[M.id]; if (!g) return; g.ev = g.ev.filter(e => e.k !== 'fs'); if (!g.ev.length) g.status = 'sched'; save('g', g); closeModal(); render(); toast('Score removed'); };
 A.gedit = d => openModal({ type: 'gedit', id: d.id });
 MODALS.gedit = m => { const g = DB.games[m.id]; return `<h2>Edit game <button class="btn sm ghost" data-a="mclose">Close</button></h2>${gameForm(g, 'eg')}<label style="margin-top:10px">Notes<textarea id="eg_notes">${esc(g.notes || '')}</textarea></label><div class="mfoot"><button class="btn" data-a="mclose">Cancel</button><button class="btn red" data-a="gsave">Save</button></div>`; };
 A.gsave = () => { const g = DB.games[M.id]; Object.assign(g, readForm('eg')); g.notes = $('#eg_notes').value; saveGame(g); closeModal(); render(); };
