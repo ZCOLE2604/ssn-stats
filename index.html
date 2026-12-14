@@ -199,6 +199,7 @@ html[data-app=light] .sb.miss{background:#fadde1;color:#5c0d18;border-color:#eea
 @media(max-width:600px){.sbg{padding:10px}.pad{grid-template-columns:repeat(3,minmax(0,1fr))}.pgrid{grid-template-columns:repeat(auto-fill,minmax(58px,1fr))}table{font-size:13px}th,td{padding:6px 5px}.bname small{display:none}}
 @media print{header.top,.nav,.noprint{display:none!important}}
 .sctbl{border-collapse:collapse;width:100%;min-width:320px}.sctbl th{font-size:12px;font-weight:700;padding:4px 6px;text-align:center;color:var(--muted);white-space:nowrap}.sctbl tbody th{text-align:left;color:var(--ink)}.sctbl td{padding:3px}.sctbl .scin{width:100%;min-width:44px;text-align:center;font-weight:700;padding:8px 4px}
+.ostrip{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}.ochip{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:54px;min-height:48px;padding:4px 6px;border-radius:8px;border:1px solid var(--line);background:#1b1b1b;color:var(--ink);cursor:pointer;font:inherit;line-height:1.05}.ochip b{font-size:18px}.ochip small{font-size:11px;color:var(--muted);max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ochip.on{background:#fff;color:#000;border-color:#fff}.ochip.on small{color:#333}
 </style>
 
 </head>
@@ -758,6 +759,22 @@ function boxOf(g, upto) {
   BOXC[g.id] = { u: g.u, n: g.ev.length, b };
   return b;
 }
+/* ===== OPPONENT ROSTERS: kept on our team (sport · level · school year), one list per opponent ===== */
+const okey = n => 'opp-' + String(n || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const oppRosterOf = (tid, opp) => { const t = DB.teams[tid]; const o = t && t.opps && t.opps[okey(opp)]; return o ? (o.roster || []) : []; };
+const gOppRoster = g => g ? oppRosterOf(g.team, g.opp) : [];
+function opPlayer(id) { if (!id) return null; for (const t of Object.values(DB.teams)) { const os = t.opps || {}; for (const k in os) { const p = (os[k].roster || []).find(x => x.id === id); if (p) return p; } } return null; }
+const oplabel = id => { const p = opPlayer(id); return p ? '#' + p.num + ' ' + pname(p) : ''; };
+function oppStrip(g) {
+  const ros = gOppRoster(g).filter(p => p.active !== false).sort((a, b) => num(a.num) - num(b.num));
+  if (!ros.length) return `<p class="small muted" style="margin:2px 0 8px">Want names on their stats? Add the ${esc(g.opp || 'opponent')} roster on the Roster tab.</p>`;
+  return `<div class="ostrip">${ros.map(p => `<button class="ochip${UI.osel === p.id ? ' on' : ''}" data-a="osel" data-id="${p.id}" title="${esc(pname(p, 1))}"><b>${esc(p.num)}</b><small>${esc(p.last || p.first)}</small></button>`).join('')}</div>
+    <p class="small muted" style="margin:2px 0 8px">${UI.osel ? `<b style="color:var(--ink)">${esc(oplabel(UI.osel))}</b> selected. Now tap their play.` : 'Optional: tap an opponent player first, then their play.'}</p>`;
+}
+A.osel = d => { UI.osel = UI.osel === d.id ? null : d.id; render(); };
+const takeOsel = () => { const v = UI.osel || undefined; UI.osel = null; return v; };
+const pctS = (m, a) => a ? Math.round(100 * m / a) + '%' : '—';
+
 /* merges imported (Hudl) stat lines and final-score entries into a computed box score */
 function applyImports(g, b) {
   const imps = g.ev.filter(e => e.k === 'imp'); const fs = g.ev.filter(e => e.k === 'fs').slice(-1)[0];
@@ -868,8 +885,11 @@ A.edev = d => {
 MODALS.edev = m => {
   const g = curGame(); const K = KN[kindOf(g)]; const ros = roster(g.team); const e = m.e;
   let h = `<h2>Edit entry <button class="btn sm ghost" data-a="mclose">Close</button></h2><p class="muted">${K.desc(e, pmap(g.team), g)}</p>`;
-  Object.keys(e).filter(k => !SKIPK.includes(k)).forEach(k => {
-    const v = e[k]; const lab = (K.labels && K.labels[k]) || ({ p: 'Period', c: 'Clock (seconds left)' }[k]) || k;
+  const oros = gOppRoster(g); const keys = Object.keys(e).filter(k => !SKIPK.includes(k));
+  if (oros.length && !keys.includes('opid') && ['os', 'ox', 'of', 'ot'].includes(e.k)) keys.push('opid');
+  keys.forEach(k => {
+    const v = e[k]; const lab = (K.labels && K.labels[k]) || ({ p: 'Period', c: 'Clock (seconds left)', opid: (g.opp || 'Opponent') + ' player' }[k]) || k;
+    if (k === 'opid') { h += `<label>${esc(lab)}<select data-ek="opid"><option value="">Not credited</option>${oros.map(p => `<option value="${p.id}" ${p.id === v ? 'selected' : ''}>#${esc(p.num)} ${esc(pname(p))}</option>`).join('')}</select></label><div style="height:8px"></div>`; return; }
     if (PIDK.includes(k)) h += `<label>${esc(lab)}<select data-ek="${k}"><option value="">—</option>${k === 'pid' ? '<option value="TM" ' + (v === 'TM' ? 'selected' : '') + '>Team</option>' : ''}${ros.map(p => `<option value="${p.id}" ${p.id === v ? 'selected' : ''}>#${esc(p.num)} ${esc(pname(p))}</option>`).join('')}</select></label>`;
     else if (ARRK.includes(k)) h += `<div class="fl">${esc(lab)}</div><div class="pgrid">${ros.map(p => `<button class="pchip sm" data-a="edarr" data-k="${k}" data-v="${p.id}" aria-pressed="${(v || []).includes(p.id)}"><b>${esc(p.num)}</b><span>${esc(p.last)}</span></button>`).join('')}</div>`;
     else if (K.enums && K.enums[k]) h += `<label>${esc(lab)}<select data-ek="${k}">${K.enums[k].map(([val, l]) => `<option value="${esc(val)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
@@ -990,7 +1010,8 @@ KN.bb = (() => {
     const line = { us: [], op: [] }; const add = (side, p, v) => { const a = line[side]; while (a.length < Math.max(p, 4)) a.push(0); a[p - 1] += v; };
     const grp = p => R.bonus === 'half' ? (p <= 2 ? 1 : 2) : Math.min(p, 4);
     const tm = { fouls: {}, ofouls: {}, pot: 0, scp: 0, pip: 0, big: 0, obig: 0, lc: 0, ties: 0, oto: 0, ttm: 0 };
-    const op = { pts: 0, ft: 0, fg2: 0, fg3: 0 };
+    const op = { pts: 0, ft: 0, fg2: 0, fg3: 0, x1: 0, x2: 0, x3: 0, pf: 0, to: 0, miss: false, named: false };
+    const opl = {}; const OP = id => opl[id || 'TM'] || (opl[id || 'TM'] = { fgm2: 0, fga2: 0, fgm3: 0, fga3: 0, ftm: 0, fta: 0, pf: 0, to: 0 }); const opMark = e => { if (e.opid) op.named = true; return OP(e.opid); };
     const shots = []; let us = 0, them = 0, on = [], lastT = null, ocUsed = false, fromTO = false, fromOR = false, lastSign = 0, maxP = 1;
     const score = (side, v, e) => {
       if (side === 'us') { us += v; on.forEach(id => P(id).pm += v); if (fromTO) tm.pot += v; if (fromOR) tm.scp += v; }
@@ -1017,9 +1038,10 @@ KN.bb = (() => {
         case 'pf': s.pf++; tm.fouls[grp(e.p)] = (tm.fouls[grp(e.p)] || 0) + 1; break;
         case 'tf': s.tf++; tm.fouls[grp(e.p)] = (tm.fouls[grp(e.p)] || 0) + 1; break;
         case 'ch': s.chg++; tm.oto++; fromTO = true; fromOR = false; break;
-        case 'os': op.pts += e.v; if (e.v === 1) op.ft++; else if (e.v === 2) op.fg2++; else op.fg3++; score('op', e.v, e); fromTO = fromOR = false; break;
-        case 'of': tm.ofouls[grp(e.p)] = (tm.ofouls[grp(e.p)] || 0) + 1; break;
-        case 'ot': tm.oto++; fromTO = true; fromOR = false; break;
+        case 'os': { op.pts += e.v; const o = opMark(e); if (e.v === 1) { op.ft++; o.ftm++; o.fta++; } else if (e.v === 2) { op.fg2++; o.fgm2++; o.fga2++; } else { op.fg3++; o.fgm3++; o.fga3++; } score('op', e.v, e); fromTO = fromOR = false; break; }
+        case 'ox': { op.miss = true; const o = opMark(e); if (e.v === 1) { op.x1++; o.fta++; } else if (e.v === 2) { op.x2++; o.fga2++; } else { op.x3++; o.fga3++; } break; }
+        case 'of': tm.ofouls[grp(e.p)] = (tm.ofouls[grp(e.p)] || 0) + 1; op.pf++; opMark(e).pf++; break;
+        case 'ot': tm.oto++; fromTO = true; fromOR = false; op.to++; opMark(e).to++; break;
         case 'oc': {
           const t = gsec(g, e.p, e.c);
           if (lastT != null && t != null && t >= lastT) on.forEach(id => P(id).sec += t - lastT);
@@ -1035,7 +1057,7 @@ KN.bb = (() => {
     while (line.op.length < line.us.length) line.op.push(0);
     while (line.us.length < line.op.length) line.us.push(0);
     const tot = blank(); Object.values(pl).forEach(s => RAW.forEach(k => tot[k] += s[k]));
-    return { pl, tm: Object.assign(tm, { tot }), op, line, score: { us, op: them }, shots, on, ocUsed, grp };
+    return { pl, tm: Object.assign(tm, { tot }), op, opl, line, score: { us, op: them }, shots, on, ocUsed, grp };
   }
   const stats = {
     m2: { lab: '2PT made', need: 1, fn: pid => ({ k: 'sh', pid, v: 2, m: 1 }) },
@@ -1056,19 +1078,23 @@ KN.bb = (() => {
     tor: { lab: 'Team off. reb', fn: () => ({ k: 'rb', pid: 'TM', o: 1 }) },
     tdr: { lab: 'Team def. reb', fn: () => ({ k: 'rb', pid: 'TM', o: 0 }) },
     tto: { lab: 'Team turnover', fn: () => ({ k: 'to', pid: 'TM' }) },
-    o1: { lab: 'Opp FT', fn: () => ({ k: 'os', v: 1 }) },
-    o2: { lab: 'Opp 2', fn: () => ({ k: 'os', v: 2 }) },
-    o3: { lab: 'Opp 3', fn: () => ({ k: 'os', v: 3 }) },
-    of: { lab: 'Opp foul', fn: () => ({ k: 'of' }) },
-    ot: { lab: 'Opp turnover', fn: () => ({ k: 'ot' }) }
+    o1: { lab: 'Opp FT', fn: () => ({ k: 'os', v: 1, opid: takeOsel() }) },
+    o2: { lab: 'Opp 2', fn: () => ({ k: 'os', v: 2, opid: takeOsel() }) },
+    o3: { lab: 'Opp 3', fn: () => ({ k: 'os', v: 3, opid: takeOsel() }) },
+    ox1: { lab: 'Opp FT miss', fn: () => ({ k: 'ox', v: 1, opid: takeOsel() }) },
+    ox2: { lab: 'Opp 2 miss', fn: () => ({ k: 'ox', v: 2, opid: takeOsel() }) },
+    ox3: { lab: 'Opp 3 miss', fn: () => ({ k: 'ox', v: 3, opid: takeOsel() }) },
+    of: { lab: 'Opp foul', fn: () => ({ k: 'of', opid: takeOsel() }) },
+    ot: { lab: 'Opp turnover', fn: () => ({ k: 'ot', opid: takeOsel() }) }
   };
   const DESC = { sh: e => (e.v === 3 ? '3PT ' : '2PT ') + (e.m ? '<b>made</b>' : 'missed') + (e.x != null ? ' (charted)' : ''), ft: e => 'Free throw ' + (e.m ? '<b>made</b>' : 'missed'), rb: e => (e.o ? 'Offensive' : 'Defensive') + ' rebound', as: () => 'Assist', st: () => 'Steal', bk: () => 'Block', to: () => 'Turnover', pf: () => 'Personal foul', tf: () => 'Technical foul', ch: () => 'Charge taken' };
   function desc(e, m) {
-    if (e.k === 'os') return `Opponent +${e.v}`; if (e.k === 'of') return 'Opponent foul'; if (e.k === 'ot') return 'Opponent turnover';
+    const on = e.opid && oplabel(e.opid) ? ' — ' + esc(oplabel(e.opid)) : '';
+    if (e.k === 'os') return `Opponent +${e.v}${on}`; if (e.k === 'ox') return `Opponent ${e.v === 1 ? 'FT' : e.v + 'PT'} missed${on}`; if (e.k === 'of') return 'Opponent foul' + on; if (e.k === 'ot') return 'Opponent turnover' + on;
     if (e.k === 'oc') return 'On court: ' + (e.on || []).map(id => '#' + ((m[id] || {}).num ?? '?')).join(', ');
     return `${esc(plabel(m, e.pid))} — ${(DESC[e.k] || (() => e.k))(e)}`;
   }
-  const who = e => ['os', 'of', 'ot'].includes(e.k) ? 'op' : 'us';
+  const who = e => ['os', 'ox', 'of', 'ot'].includes(e.k) ? 'op' : 'us';
   function bonusTxt(n, R) { if (R.bonus === 'half') return n >= R.dbl ? 'DOUBLE BONUS' : n >= R.oneAndOne ? 'BONUS' : ''; return n >= R.bonusAt ? 'BONUS' : ''; }
   function board(g, b) {
     const R = rules(sportOf(g)); const gp = b.grp(g.cur.per); const uf = b.tm.fouls[gp] || 0, of = b.tm.ofouls[gp] || 0;
@@ -1098,7 +1124,7 @@ KN.bb = (() => {
     <div class="sect">Shooting</div><div class="pad">${sbtn('m2', '2PT ✓', 'make', 'q')}${sbtn('x2', '2PT ✗', 'miss', 'w')}${sbtn('m3', '3PT ✓', 'make', 'e')}${sbtn('x3', '3PT ✗', 'miss', 'r')}${sbtn('mf', 'FT ✓', 'make', 't')}${sbtn('xf', 'FT ✗', 'miss', 'y')}</div>
     <div class="sect">Other</div><div class="pad">${sbtn('or', 'Off reb', '', 'o')}${sbtn('dr', 'Def reb', '', 'd')}${sbtn('as', 'Assist', '', 'a')}${sbtn('st', 'Steal', '', 's')}${sbtn('bk', 'Block', '', 'b')}${sbtn('to', 'Turnover', '', 'v')}${sbtn('pf', 'Foul', 'r', 'f')}${sbtn('tf', 'Tech', '', 'g')}${sbtn('ch', 'Charge', '', 'c')}</div>
     <div class="sect">Team</div><div class="pad">${sbtn('tor', 'Team OREB')}${sbtn('tdr', 'Team DREB')}${sbtn('tto', 'Team TO')}</div>
-    <div class="sect">Opponent</div><div class="pad">${sbtn('o2', 'Opp +2', 'blk', 'z')}${sbtn('o3', 'Opp +3', 'blk', 'x')}${sbtn('o1', 'Opp FT +1', 'blk', 'n')}${sbtn('of', 'Opp foul', 'blk', 'p')}${sbtn('ot', 'Opp TO', 'blk', 'u')}</div>
+    <div class="sect">Opponent</div>${oppStrip(g)}<div class="pad">${sbtn('o2', 'Opp +2', 'blk', 'z')}${sbtn('o3', 'Opp +3', 'blk', 'x')}${sbtn('o1', 'Opp FT +1', 'blk', 'n')}${sbtn('ox2', 'Opp 2 ✗', 'blk')}${sbtn('ox3', 'Opp 3 ✗', 'blk')}${sbtn('ox1', 'Opp FT ✗', 'blk')}${sbtn('of', 'Opp foul', 'blk', 'p')}${sbtn('ot', 'Opp TO', 'blk', 'u')}</div><p class="small muted" style="margin:4px 0 0">Log opponent misses too if you want their shooting percentages.</p>
     <div class="sect">Shot chart</div>${court(b.shots, m, true)}<p class="small muted">Charted shots pick 2 or 3 automatically from the spot (NFHS 19'9" arc) and feed paint points.</p></section>`;
     return left + center;
   }
@@ -1137,7 +1163,7 @@ KN.bb = (() => {
     const ma = (a, b) => a + '-' + b;
     const bc = [
       { lab: 'MIN', v: s => b.ocUsed ? Math.round(s.sec / 60) : '—' }, { lab: 'PTS', v: pts },
-      { lab: 'FG', v: s => ma(s.fgm2 + s.fgm3, s.fga2 + s.fga3) }, { lab: '3PT', v: s => ma(s.fgm3, s.fga3) }, { lab: 'FT', v: s => ma(s.ftm, s.fta) },
+      { lab: 'FG', v: s => ma(s.fgm2 + s.fgm3, s.fga2 + s.fga3) }, { lab: 'FG%', v: s => pctS(s.fgm2 + s.fgm3, s.fga2 + s.fga3) }, { lab: '3PT', v: s => ma(s.fgm3, s.fga3) }, { lab: '3P%', v: s => pctS(s.fgm3, s.fga3) }, { lab: 'FT', v: s => ma(s.ftm, s.fta) }, { lab: 'FT%', v: s => pctS(s.ftm, s.fta) },
       { lab: 'OR', v: s => s.oreb }, { lab: 'DR', v: s => s.dreb }, { lab: 'REB', v: s => s.oreb + s.dreb }, { lab: 'AST', v: s => s.ast }, { lab: 'STL', v: s => s.stl }, { lab: 'BLK', v: s => s.blk }, { lab: 'TO', v: s => s.to }, { lab: 'PF', v: s => s.pf + s.tf }, { lab: '+/-', v: s => b.ocUsed ? (s.pm > 0 ? '+' : '') + s.pm : '—' }
     ];
     const ids = Object.keys(b.pl).filter(id => id !== 'TM').sort((x, y) => num((m[x] || {}).num) - num((m[y] || {}).num));
@@ -1147,12 +1173,22 @@ KN.bb = (() => {
     if (b.pl.TM) h += `<tr><td class="nm">Team</td>${bc.map(c => `<td>${['REB', 'OR', 'DR', 'TO'].includes(c.lab) ? c.v(b.pl.TM) : ''}</td>`).join('')}</tr>`;
     h += `<tr class="tot"><td>Totals</td>${bc.map(c => `<td>${c.lab === 'MIN' || c.lab === '+/-' ? '' : c.v(T)}</td>`).join('')}</tr></tbody></table></div>`;
     h += `<p class="small muted">FG ${fpct(T.fgm2 + T.fgm3, fga)}% · 3PT ${fpct(T.fgm3, T.fga3)}% · FT ${fpct(T.ftm, T.fta)}% · eFG ${fga ? (100 * (T.fgm2 + 1.5 * T.fgm3) / fga).toFixed(1) : '—'}%</p>`;
+    if (b.op.named || b.op.miss) {
+      const oc = [['PTS', o => 2 * o.fgm2 + 3 * o.fgm3 + o.ftm], ['FG', o => ma(o.fgm2 + o.fgm3, o.fga2 + o.fga3)], ['FG%', o => pctS(o.fgm2 + o.fgm3, o.fga2 + o.fga3)], ['3PT', o => ma(o.fgm3, o.fga3)], ['3P%', o => pctS(o.fgm3, o.fga3)], ['FT', o => ma(o.ftm, o.fta)], ['FT%', o => pctS(o.ftm, o.fta)], ['PF', o => o.pf], ['TO', o => o.to]];
+      const oids = Object.keys(b.opl).filter(id => id !== 'TM').sort((x, y) => num((opPlayer(x) || {}).num) - num((opPlayer(y) || {}).num));
+      const OT = { fgm2: 0, fga2: 0, fgm3: 0, fga3: 0, ftm: 0, fta: 0, pf: 0, to: 0 }; Object.values(b.opl).forEach(o => Object.keys(OT).forEach(k => OT[k] += o[k]));
+      h += `<h3 style="margin:18px 0 8px">${esc(g.opp || 'Opponent')}</h3><div class="scroll"><table><thead><tr><th>Player</th>${oc.map(c => `<th>${c[0]}</th>`).join('')}</tr></thead><tbody>`
+        + oids.map(id => `<tr><td class="nm">${esc(oplabel(id) || '(removed player)')}</td>${oc.map(c => `<td>${c[1](b.opl[id])}</td>`).join('')}</tr>`).join('')
+        + (b.opl.TM ? `<tr><td class="nm">${oids.length ? 'Not credited' : 'Team'}</td>${oc.map(c => `<td>${c[1](b.opl.TM)}</td>`).join('')}</tr>` : '')
+        + `<tr class="tot"><td>Totals</td>${oc.map(c => `<td>${c[1](OT)}</td>`).join('')}</tr></tbody></table></div>`
+        + (b.op.miss ? '' : `<p class="small muted">Opponent percentages only count misses you log, so they show 100% until misses are entered.</p>`);
+    }
     const fouls = Object.entries(b.tm.fouls).map(([k, v]) => (rules(sportOf(g)).bonus === 'half' ? 'H' : 'Q') + k + ': ' + v).join(' · ') || '—';
     h += `<div class="grid g3" style="margin-top:12px"><div class="panel"><h3>Team</h3>
       <div class="kv"><span>Points off turnovers*</span><b>${b.tm.pot}</b></div><div class="kv"><span>Second-chance points*</span><b>${b.tm.scp}</b></div><div class="kv"><span>Points in the paint (charted)</span><b>${b.tm.pip}</b></div>
       <div class="kv"><span>Largest lead</span><b>${b.tm.big}</b></div><div class="kv"><span>Opp largest lead</span><b>${b.tm.obig}</b></div><div class="kv"><span>Lead changes · ties</span><b>${b.tm.lc} · ${b.tm.ties}</b></div>
       <div class="kv"><span>Team fouls</span><b>${fouls}</b></div><p class="small muted">*Estimated from the order of entries (steals/opp turnovers and offensive rebounds before a score).</p></div>
-      <div class="panel"><h3>${esc(g.opp || 'Opponent')}</h3><div class="kv"><span>Points</span><b>${b.score.op}</b></div><div class="kv"><span>2PT FG · 3PT FG · FT made</span><b>${b.op.fg2} · ${b.op.fg3} · ${b.op.ft}</b></div><div class="kv"><span>Turnovers forced</span><b>${b.tm.oto + T.stl - T.chg}</b></div><div class="kv"><span>Fouls</span><b>${sum(Object.values(b.tm.ofouls))}</b></div></div>
+      <div class="panel"><h3>${esc(g.opp || 'Opponent')}</h3><div class="kv"><span>Points</span><b>${b.score.op}</b></div><div class="kv"><span>2PT FG · 3PT FG · FT made</span><b>${b.op.fg2} · ${b.op.fg3} · ${b.op.ft}</b></div>${b.op.miss ? `<div class="kv"><span>FG% · 3P% · FT%</span><b>${pctS(b.op.fg2 + b.op.fg3, b.op.fg2 + b.op.fg3 + b.op.x2 + b.op.x3)} · ${pctS(b.op.fg3, b.op.fg3 + b.op.x3)} · ${pctS(b.op.ft, b.op.ft + b.op.x1)}</b></div>` : ''}<div class="kv"><span>Turnovers forced</span><b>${b.tm.oto + T.stl - T.chg}</b></div><div class="kv"><span>Fouls</span><b>${sum(Object.values(b.tm.ofouls))}</b></div></div>
       <div class="panel"><h3>Shot chart</h3><label>Player<select data-c="bbfilter"><option value="">All players</option>${Object.keys(b.pl).filter(id => b.shots.some(s => s.pid === id)).map(id => `<option value="${id}" ${UI.shotF === id ? 'selected' : ''}>${esc(plabel(m, id))}</option>`).join('')}</select></label>${court(b.shots.filter(s => !UI.shotF || s.pid === UI.shotF), m, false)}<p class="small muted">● made ✕ missed</p></div></div>`;
     return h;
   }
@@ -1274,7 +1310,7 @@ KN.fb = (() => {
     df: Object.assign(B('df'), { lab: 'Opp play' }), fg: Object.assign(B('fg'), { lab: 'Field goal' }), xk: Object.assign(B('xp', { t: 'k' }), { lab: 'PAT kick' }), x2: Object.assign(B('xp', { t: '2' }), { lab: '2-pt try' }),
     pu: Object.assign(B('pu'), { lab: 'Punt' }), ko: Object.assign(B('ko'), { lab: 'Kickoff' }), kr: Object.assign(B('kr'), { lab: 'Kick return' }), pr: Object.assign(B('pr'), { lab: 'Punt return' }), pn: Object.assign(B('pn'), { lab: 'Penalty' }),
     solo: D('solo', 'Solo tackle'), asst: D('asst', 'Assisted tackle'), tfl: D('tfl', 'Tackle for loss'), dsk: D('dsk', 'Sack'), pbu: D('pbu', 'Pass breakup'), hur: D('hur', 'QB hurry'), dint: D('dint', 'Interception'), ff: D('ff', 'Forced fumble'), frec: D('frec', 'Fumble recovery'), dtd: D('dtd', 'Defensive TD'),
-    otd: { lab: 'Opp TD', fn: () => ({ k: 'os', v: 6, w: 'Opp TD' }) }, opat: { lab: 'Opp PAT', fn: () => ({ k: 'os', v: 1, w: 'Opp PAT' }) }, o2: { lab: 'Opp 2-pt', fn: () => ({ k: 'os', v: 2, w: 'Opp 2-pt conversion' }) }, ofg: { lab: 'Opp FG', fn: () => ({ k: 'os', v: 3, w: 'Opp field goal' }) },
+    otd: { lab: 'Opp TD', fn: () => ({ k: 'os', v: 6, w: 'Opp TD', opid: takeOsel() }) }, opat: { lab: 'Opp PAT', fn: () => ({ k: 'os', v: 1, w: 'Opp PAT', opid: takeOsel() }) }, o2: { lab: 'Opp 2-pt', fn: () => ({ k: 'os', v: 2, w: 'Opp 2-pt conversion', opid: takeOsel() }) }, ofg: { lab: 'Opp FG', fn: () => ({ k: 'os', v: 3, w: 'Opp field goal', opid: takeOsel() }) },
     sfu: { lab: 'Safety (us)', fn: () => ({ k: 'sf', tm: 'us' }) }, sfo: { lab: 'Safety (opp)', fn: () => ({ k: 'sf', tm: 'op' }) }, d2u: { lab: 'Def 2-pt (us)', fn: () => ({ k: 'd2', tm: 'us' }) }, d2o: { lab: 'Def 2-pt (opp)', fn: () => ({ k: 'd2', tm: 'op' }) },
     pus: { lab: 'Ball: us', fn: () => ({ k: 'po', tm: 'us' }) }, pop: { lab: 'Ball: opp', fn: () => ({ k: 'po', tm: 'op' }) }, rz: { lab: 'Red zone trip', fn: () => ({ k: 'rz' }) }
   };
@@ -1365,7 +1401,7 @@ KN.fb = (() => {
       case 'pn': return `Penalty on ${e.tm === 'us' ? 'Shallowater' : 'opponent'}, ${yd(e.y)}${e.fd ? ' · automatic 1st down' : ''}`;
       case 'sf': return `<b>Safety</b> ${e.tm === 'us' ? 'for Shallowater' : 'for opponent'}`;
       case 'd2': return `<b>Defensive 2-pt return</b> ${e.tm === 'us' ? 'for Shallowater' : 'for opponent'}`;
-      case 'os': return `<b>${esc(e.w || 'Opponent score')}</b> (+${e.v})`;
+      case 'os': return `<b>${esc(e.w || 'Opponent score')}</b> (+${e.v})${e.opid && oplabel(e.opid) ? ' — ' + esc(oplabel(e.opid)) : ''}`;
       case 'po': return `Possession: ${e.tm === 'us' ? 'Shallowater' : 'opponent'}`;
       case 'rz': return 'Red zone trip';
     }
@@ -1384,7 +1420,7 @@ KN.fb = (() => {
     <div class="sect">Shallowater offense</div><div class="pad">${sbtn('ru', 'Rush', 'r', 'r')}${sbtn('pa', 'Pass', 'r', 'p')}${sbtn('sk', 'Sacked', '', 'k')}</div>
     <div class="sect">Shallowater defense</div><div class="pad">${sbtn('df', 'Opp play', 'blk', 'o', 'tacklers, turnovers')}${sbtn('solo', 'Tackle', '', 't')}${sbtn('asst', 'Ast tackle', '', 'a')}${sbtn('tfl', 'TFL')}${sbtn('dsk', 'Sack', '', 's')}${sbtn('pbu', 'PBU')}${sbtn('hur', 'Hurry')}${sbtn('dint', 'INT', '', 'i')}${sbtn('ff', 'Forced fum')}${sbtn('frec', 'Fum rec')}${sbtn('dtd', 'Def TD')}</div>
     <div class="sect">Special teams</div><div class="pad">${sbtn('fg', 'Field goal', '', 'f')}${sbtn('xk', 'PAT kick', '', 'x')}${sbtn('x2', '2-pt try')}${sbtn('pu', 'Punt', '', 'u')}${sbtn('ko', 'Kickoff')}${sbtn('kr', 'Kick ret')}${sbtn('pr', 'Punt ret')}</div>
-    <div class="sect">Opponent scoring & game</div><div class="pad">${sbtn('otd', 'Opp TD', 'blk')}${sbtn('opat', 'Opp PAT', 'blk')}${sbtn('o2', 'Opp 2-pt', 'blk')}${sbtn('ofg', 'Opp FG', 'blk')}${sbtn('sfu', 'Safety', '', '', 'for us')}${sbtn('sfo', 'Safety', 'blk', '', 'for opp')}${sbtn('d2u', 'Def 2-pt', '', '', 'for us')}${sbtn('d2o', 'Def 2-pt', 'blk', '', 'for opp')}${sbtn('pn', 'Penalty', '', 'n')}${sbtn('pus', 'Ball: SHW', '', '', 'possession')}${sbtn('pop', 'Ball: Opp', 'blk', '', 'possession')}${sbtn('rz', 'Red zone', '', 'z', 'trip')}</div>
+    <div class="sect">Opponent scoring & game</div>${oppStrip(g)}<div class="pad">${sbtn('otd', 'Opp TD', 'blk')}${sbtn('opat', 'Opp PAT', 'blk')}${sbtn('o2', 'Opp 2-pt', 'blk')}${sbtn('ofg', 'Opp FG', 'blk')}${sbtn('sfu', 'Safety', '', '', 'for us')}${sbtn('sfo', 'Safety', 'blk', '', 'for opp')}${sbtn('d2u', 'Def 2-pt', '', '', 'for us')}${sbtn('d2o', 'Def 2-pt', 'blk', '', 'for opp')}${sbtn('pn', 'Penalty', '', 'n')}${sbtn('pus', 'Ball: SHW', '', '', 'possession')}${sbtn('pop', 'Ball: Opp', 'blk', '', 'possession')}${sbtn('rz', 'Red zone', '', 'z', 'trip')}</div>
     <p class="small muted">Overtime: tap Next OT (Texas tiebreaker periods from the 10; no clock). Possession buttons drive time of possession; Red zone starts a trip that counts as a score on the next TD or FG.</p></section>`;
     return left + center;
   }
@@ -1395,18 +1431,18 @@ KN.fb = (() => {
     let h = `<div class="grid g2"><div class="panel"><h3>Team stats</h3><div class="scroll"><table><thead><tr><th></th><th>SHW</th><th>${esc((g.opp || 'OPP').slice(0, 14))}</th></tr></thead><tbody>
     ${row('First downs (rush-pass-pen)', `${t.fd.ru + t.fd.pa + t.fd.pen} (${t.fd.ru}-${t.fd.pa}-${t.fd.pen})`, o.fd)}
     ${row('Rushing (att-yds)', `${T.car}-${T.ryd}`, `${o.car}-${o.ryd}`)}${row('Passing (c-a-i)', `${T.cmp}-${T.att}-${T.pint}`, `${o.cmp}-${o.att}`)}${row('Passing yards', T.pyd, o.pyd)}
-    ${row('Total yards', T.ryd + T.pyd, o.ryd + o.pyd)}${row('Third downs', `${t.d3.c}-${t.d3.a}`, `${o.d3.c}-${o.d3.a}`)}${row('Fourth downs', `${t.d4.c}-${t.d4.a}`, `${o.d4.c}-${o.d4.a}`)}
+    ${row('Total yards', T.ryd + T.pyd, o.ryd + o.pyd)}${row('Third downs', `${t.d3.c}-${t.d3.a} (${pctS(t.d3.c, t.d3.a)})`, `${o.d3.c}-${o.d3.a} (${pctS(o.d3.c, o.d3.a)})`)}${row('Fourth downs', `${t.d4.c}-${t.d4.a} (${pctS(t.d4.c, t.d4.a)})`, `${o.d4.c}-${o.d4.a} (${pctS(o.d4.c, o.d4.a)})`)}${row('Completion %', pctS(T.cmp, T.att), pctS(o.cmp, o.att))}
     ${row('Penalties-yards', `${t.pen.n}-${t.pen.y}`, `${o.pen.n}-${o.pen.y}`)}${row('Fumbles lost', T.fl, '')}${row('Turnovers', T.fl + T.pint, o.to)}${row('Sacks by', T.dsk, T.sk)}
     ${row('Time of possession', t.top.us ? mm(t.top.us) : '—', t.top.op ? mm(t.top.op) : '—')}${row('Red zone (scores-trips)', `${t.rz.td + t.rz.fg}-${t.rz.t} (${t.rz.td} TD)`, '')}
     </tbody></table></div></div><div class="panel"><h3>Scoring summary</h3>${t.scoring.length ? t.scoring.map(s => `<div class="kv" style="padding:6px 0;border-bottom:1px solid var(--line)"><span>${perLabel(g, s.e.p)}${s.e.c != null && s.e.p <= 4 ? ' ' + mmss(s.e.c) : ''} · ${s.side === 'us' ? '<b style="color:var(--ink)">SHW</b>' : esc(g.opp || 'OPP')}</span><span style="text-align:right">${desc(s.e, m)}</span></div>`).join('') : '<p class="muted">No scores yet.</p>'}</div></div>`;
     const ids = Object.keys(b.pl).sort((x, y) => num((m[x] || {}).num) - num((m[y] || {}).num));
     const tbl = (title, cols, filt) => { const r = ids.filter(id => filt(b.pl[id])); if (!r.length) return ''; return `<div class="panel"><h3>${title}</h3><div class="scroll"><table><thead><tr><th>Player</th>${cols.map(c => `<th>${c[0]}</th>`).join('')}</tr></thead><tbody>${r.map(id => `<tr><td class="nm">${esc(plabel(m, id))}</td>${cols.map(c => `<td>${c[1](b.pl[id])}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`; };
     h += `<div class="grid g2" style="margin-top:14px">` + [
-      tbl('Passing', [['C-A', s => s.cmp + '-' + s.att], ['YDS', s => s.pyd], ['TD', s => s.ptd], ['INT', s => s.pint], ['LNG', s => s.plng], ['SK', s => s.sk], ['RTG', s => f1(rating(s))]], s => s.att || s.sk),
+      tbl('Passing', [['C-A', s => s.cmp + '-' + s.att], ['PCT', s => pctS(s.cmp, s.att)], ['YDS', s => s.pyd], ['TD', s => s.ptd], ['INT', s => s.pint], ['LNG', s => s.plng], ['SK', s => s.sk], ['RTG', s => f1(rating(s))]], s => s.att || s.sk),
       tbl('Rushing', [['CAR', s => s.car], ['YDS', s => s.ryd], ['AVG', s => f1(s.car ? s.ryd / s.car : null)], ['TD', s => s.rtd], ['LNG', s => s.rlng], ['FUM-L', s => s.fum + '-' + s.fl]], s => s.car),
       tbl('Receiving', [['REC', s => s.rec], ['YDS', s => s.recyd], ['AVG', s => f1(s.rec ? s.recyd / s.rec : null)], ['TD', s => s.rectd], ['LNG', s => s.reclng], ['TGT', s => s.tgt]], s => s.rec || s.tgt),
       tbl('Defense', [['SOLO', s => s.solo], ['AST', s => s.asst], ['TOT', s => s.solo + s.asst], ['TFL', s => half(s.tfl)], ['SACK', s => half(s.dsk)], ['INT', s => s.dint], ['PBU', s => s.pbu], ['FF', s => s.ff], ['FR', s => s.frec], ['TD', s => s.dtd], ['HUR', s => s.hur]], s => s.solo + s.asst + s.dint + s.pbu + s.ff + s.frec + s.hur + s.dtd),
-      tbl('Kicking', [['FG', s => s.fgm + '-' + s.fga], ['LNG', s => s.fglng || '—'], ['PAT', s => s.xpm + '-' + s.xpa], ['KO', s => s.ko], ['KO AVG', s => f1(s.ko ? s.koyd / s.ko : null)], ['TB', s => s.kotb]], s => s.fga || s.xpa || s.ko),
+      tbl('Kicking', [['FG', s => s.fgm + '-' + s.fga], ['FG%', s => pctS(s.fgm, s.fga)], ['LNG', s => s.fglng || '—'], ['PAT', s => s.xpm + '-' + s.xpa], ['KO', s => s.ko], ['KO AVG', s => f1(s.ko ? s.koyd / s.ko : null)], ['TB', s => s.kotb]], s => s.fga || s.xpa || s.ko),
       tbl('Punting', [['PUNTS', s => s.pnt], ['YDS', s => s.pntyd], ['AVG', s => f1(s.pnt ? s.pntyd / s.pnt : null)], ['LNG', s => s.pntlng], ['TB', s => s.ptb], ['IN20', s => s.pin20]], s => s.pnt),
       tbl('Returns', [['KR', s => s.kr], ['YDS', s => s.kryd], ['TD', s => s.krtd], ['PR', s => s.pr], ['YDS', s => s.pryd], ['TD', s => s.prtd]], s => s.kr || s.pr),
       tbl('Scoring', [['TD', tds], ['2PT', s => s.tpm], ['PAT', s => s.xpm], ['FG', s => s.fgm], ['PTS', ppts]], s => ppts(s))
@@ -1642,6 +1678,9 @@ KN.vb = (() => {
   return { RAW, compute, stats, stamp, after, desc, who, tlabel, board, live, boxHtml, season: [{ id: 'vb', title: 'Season stats', cols }], leaders, lines, recapExtra, bug, labels, enums, setScore: true, unit: 'set' };
 })();
 
+/* opponent batters: slot -> opponent roster player (set in the Lineup window) */
+const oppAt = (g, slot) => { const id = (g.olu || [])[num(slot) - 1]; return id ? opPlayer(id) : null; };
+const oppBat = (g, slot) => { const p = oppAt(g, slot); return p ? '#' + p.num + ' ' + pname(p) + ' (' + (g.opp || 'Opp') + ')' : 'Opp #' + slot; };
 /* ===== SOFTBALL / BASEBALL ===== */
 KN.dia = (() => {
   const RAW = ['pa', 'ab', 'r', 'h', 'b1', 'b2', 'b3', 'hr', 'rbi', 'bb', 'ibb', 'hbp', 'so', 'kl', 'sh', 'sf', 'sb', 'cs', 'roe', 'fc', 'gidp', 'ci',
@@ -1833,7 +1872,7 @@ KN.dia = (() => {
     const mv = {}; (pre.mv || []).forEach(m => mv[m.f] = m.t);
     openModal({ type: 'dpa', res: pre.res || null, loc: pre.loc || 0, mv, rbi: pre.rbi ?? 0, rbiSet: !!editId, ue: !!pre.ue, fs: pre.fs || [], eb: pre.eb || 0, bases: st.bases, editId, ap: pre.ap });
   }
-  function rlabel(g, r) { if (!r) return ''; const m = pmap(g.team); return String(r.id).startsWith('#') ? 'Opp #' + String(r.id).slice(1) : '#' + ((m[r.id] || {}).num ?? '?') + ' ' + ((m[r.id] || {}).last || ''); }
+  function rlabel(g, r) { if (!r) return ''; const m = pmap(g.team); return String(r.id).startsWith('#') ? oppBat(g, String(r.id).slice(1)) : '#' + ((m[r.id] || {}).num ?? '?') + ' ' + ((m[r.id] || {}).last || ''); }
   MODALS.dpa = mm => {
     const g = curGame(); const b = compute(g); const fielding = mm.editId ? null : !b.weBat;
     const grp = (t, list) => `<div class="fl">${t}</div><div class="opts">${list.map(k => opt('dres', k, mm.res === k, k, `title="${RES[k]}"`)).join('')}</div>`;
@@ -1906,19 +1945,26 @@ KN.dia = (() => {
     <div class="fl">Batting order</div>${mm.lu.map((s, i) => `<div class="row" style="flex-wrap:nowrap;margin-bottom:6px"><b style="width:24px">${i + 1}</b>${pSel(i, s.pid, 'lu')}${posSel(i, s.pos, 'lu')}</div>`).join('')}
     <div class="row"><button class="btn sm" data-a="dlun" data-v="1">+ Batter (EH / 10th)</button>${mm.n > 9 ? '<button class="btn sm" data-a="dlun" data-v="-1">− Batter</button>' : ''}</div>
     <div class="fl">Defense-only players (pitcher when using a DH, FLEX for DP/FLEX)</div>${mm.dfo.map((s, i) => `<div class="row" style="flex-wrap:nowrap;margin-bottom:6px">${pSel(i, s.pid, 'dfo')}${posSel(i, s.pos, 'dfo')}<button class="btn sm" data-a="dldel" data-i="${i}">✕</button></div>`).join('')}<button class="btn sm" data-a="dladd">+ Defense-only player</button>
-    <div class="fl">Opponent batting order size</div>${stepper('oppN', mm.oppN, [-1, 1])}`;
+    <div class="fl">Opponent batting order size</div>${stepper('oppN', mm.oppN, [-1, 1])}${oppLuHtml(g, mm)}`;
     const fieldPos = [...mm.lu, ...mm.dfo].map(s => s.pos).filter(p => POS.includes(p));
     const miss = POS.filter(p => !fieldPos.includes(p));
     if (miss.length) h += `<p class="small muted">Defensive positions not filled yet: ${miss.join(', ')}. Pitching and fielding stats need a player at each spot.</p>`;
     return h + `<div class="mfoot">${started ? '<button class="btn" data-a="mclose">Cancel</button>' : '<button class="btn" data-a="dluskip">Skip for now</button>'}<button class="btn red" data-a="dlugo">Save lineup</button></div>`;
   };
+  function oppLuHtml(g, mm) {
+    const ros = gOppRoster(g).filter(p => p.active !== false).sort((a, b) => num(a.num) - num(b.num));
+    if (!ros.length) return `<p class="small muted">Add the ${esc(g.opp || 'opponent')} roster on the Roster tab to put names on their batters.</p>`;
+    mm.olu = mm.olu || (g.olu || []).slice(); const n = Math.max(1, Math.round(num(mm.oppN)) || 9);
+    return `<div class="fl">${esc(g.opp || 'Opponent')} batting order (optional)</div>` + Array.from({ length: n }, (_, i) => `<div class="row" style="flex-wrap:nowrap;margin-bottom:6px"><b style="width:24px">${i + 1}</b><select data-c="dlopp" data-i="${i}"><option value="">— player —</option>${ros.map(p => `<option value="${p.id}" ${mm.olu[i] === p.id ? 'selected' : ''}>#${esc(p.num)} ${esc(pname(p))}</option>`).join('')}</select></div>`).join('');
+  }
+  A.dlopp = (d, el) => { M.olu = M.olu || []; M.olu[+d.i] = el.value || ''; };
   A.dlpos = (d, el) => { (d.kind === 'lu' ? M.lu : M.dfo)[+d.i].pos = el.value; };
   A.dlpid = (d, el) => { const s = (d.kind === 'lu' ? M.lu : M.dfo)[+d.i]; s.pid = el.value; const p = pmap(curGame().team)[el.value]; if (p && !s.pos && p.pos) { const f = String(p.pos).split(/[\/, ]/)[0].toUpperCase(); if (POS.includes(f) || POSX.includes(f)) s.pos = f; renderModal(); } };
   A.dlun = d => { M.n = Math.max(9, M.n + num(d.v)); if (M.lu.length > M.n) M.lu = M.lu.slice(0, M.n); renderModal(); };
   A.dladd = () => { M.dfo.push({ pid: '', pos: 'P' }); renderModal(); };
   A.dldel = d => { M.dfo.splice(+d.i, 1); renderModal(); };
   A.dluskip = () => { const g = curGame(); g.hm = !!M.hm; saveGame(g); closeModal(); render(); };
-  A.dlugo = () => { const g = curGame(); g.lu = M.lu.filter(s => s.pid); g.dfo = M.dfo.filter(s => s.pid); g.hm = !!M.hm; g.oppN = Math.max(1, Math.round(num(M.oppN)) || 9); saveGame(g); closeModal(); render(); };
+  A.dlugo = () => { const g = curGame(); g.lu = M.lu.filter(s => s.pid); g.dfo = M.dfo.filter(s => s.pid); g.hm = !!M.hm; g.oppN = Math.max(1, Math.round(num(M.oppN)) || 9); if (M.olu) g.olu = M.olu.slice(0, g.oppN); saveGame(g); closeModal(); render(); };
   A.dsub = () => { openModal({ type: 'dsub', slot: null, pid: null, pos: '', base: 0 }); };
   MODALS.dsub = mm => {
     const g = curGame(); const b = compute(g); const m = pmap(g.team); const ros = roster(g.team).filter(p => p.active !== false);
@@ -1943,7 +1989,7 @@ KN.dia = (() => {
 
   function bases(b, clickable) {
     const g = curGame(); const r = b.st.bases; const m = g ? pmap(g.team) : {};
-    const lab = x => !x ? '' : String(x.id).startsWith('#') ? 'O' + String(x.id).slice(1) : '#' + ((m[x.id] || {}).num ?? '?');
+    const lab = x => { if (!x) return ''; if (String(x.id).startsWith('#')) { const op = g && oppAt(g, String(x.id).slice(1)); return op ? 'O' + op.num : 'O' + String(x.id).slice(1); } return '#' + ((m[x.id] || {}).num ?? '?'); };
     const base = (i, x, y) => `<g ${clickable && r[i] ? `data-a="drun" data-b="${i + 1}" style="cursor:pointer"` : ''}><rect x="${x - 20}" y="${y - 20}" width="40" height="40" transform="rotate(45 ${x} ${y})" fill="${r[i] ? '#C8102E' : '#222'}" stroke="#fff" stroke-width="3"/>${r[i] ? `<text x="${x}" y="${y + 6}" text-anchor="middle" fill="#fff" font-size="17" font-weight="700" font-family="Oswald,Arial">${esc(lab(r[i]))}</text>` : ''}</g>`;
     return `<svg class="dia" viewBox="-6 -10 212 190" role="img" aria-label="Runners on base"><path d="M100 158 L172 88 L100 22 L28 88 Z" fill="#163d22" stroke="#4d6b52" stroke-width="2"/><rect x="92" y="150" width="16" height="16" fill="#fff" transform="rotate(45 100 158)"/>${base(0, 172, 88)}${base(1, 100, 24)}${base(2, 28, 88)}</svg>`;
   }
@@ -1959,7 +2005,7 @@ KN.dia = (() => {
     const sp = sportOf(g); const R = rules(sp); const m = pmap(g.team); const st = b.st;
     const pc = b.pitcher ? (b.pl[b.pitcher] || {}).pc || 0 : 0;
     const pcCls = R.pitchMax && pc >= R.pitchMax ? 'background:var(--bad);color:#fff' : R.pitchWarn && pc >= R.pitchWarn ? 'background:var(--warn);color:#000' : '';
-    const batter = b.weBat ? (b.batter ? plabel(m, b.batter.pid) : '(set lineup)') : 'Opponent batter #' + b.oppSlot;
+    const batter = b.weBat ? (b.batter ? plabel(m, b.batter.pid) : '(set lineup)') : (oppAt(g, b.oppSlot) ? oppBat(g, b.oppSlot) + ' (batting ' + b.oppSlot + ')' : 'Opponent batter #' + b.oppSlot);
     const left = `<section class="panel"><h3>${b.weBat ? 'Shallowater batting' : 'Shallowater in the field'}</h3>
       <div class="kv"><span>At bat</span><b>${esc(batter)}</b></div>
       <div class="kv"><span>SHW pitcher</span><b>${esc(plabel(m, b.pitcher))}</b></div>
@@ -1976,7 +2022,7 @@ KN.dia = (() => {
     return left + center;
   }
   function desc(e, m, g) {
-    const who = id => !id ? '' : String(id).startsWith('#') ? 'Opp #' + String(id).slice(1) : esc(plabel(m, id));
+    const who = id => !id ? '' : String(id).startsWith('#') ? esc(g ? oppBat(g, String(id).slice(1)) : 'Opp #' + String(id).slice(1)) : esc(plabel(m, id));
     if (e.k === 'pi') return `<span class="muted">Pitch: ${stats[e.r].lab}</span>`;
     if (e.k === 'pa') {
       const runs = (e.mv || []).filter(x => x.t === 4).length; const outs = (e.mv || []).filter(x => x.t === 0).length;
@@ -2230,6 +2276,11 @@ A.gdel = d => { const g = DB.games[d.id]; ask('Delete this game?', `${fmtDate(g.
 
 /* ---- roster ---- */
 function vRoster() {
+  const side = `<div class="opts" style="margin-bottom:12px"><button class="opt" data-a="rside" data-v="" aria-pressed="${!UI.rside}">Shallowater</button><button class="opt" data-a="rside" data-v="opp" aria-pressed="${UI.rside === 'opp'}">Opponents</button></div>`;
+  if (UI.rside === 'opp') return side + vOppRoster();
+  return side + vRosterUs();
+}
+function vRosterUs() {
   const t = team(); const ros = roster(t.id); const sp = SPORTS[UI.sport];
   let h = `<h1>${esc(sp.name)} roster <span class="muted" style="font-size:.6em">${esc(LEVELS[UI.level])} · ${esc(UI.season)}</span></h1>
   <div class="panel scroll" style="padding:0">${ros.length ? `<table><thead><tr><th>#</th><th>Name</th><th>Class</th><th>Position</th><th>Active</th><th></th></tr></thead><tbody>${ros.map(p => `<tr><td><b>${esc(p.num)}</b></td><td class="nm">${esc(p.first)} ${esc(p.last)}</td><td>${esc(p.gr || '')}</td><td>${esc(p.pos || '')}</td><td><input type="checkbox" data-c="pact" data-id="${p.id}" ${p.active !== false ? 'checked' : ''} aria-label="Active"></td><td><div class="row" style="justify-content:flex-end;flex-wrap:nowrap"><button class="btn sm" data-a="pedit" data-id="${p.id}">Edit</button><button class="btn sm" data-a="pdel" data-id="${p.id}" aria-label="Remove">✕</button></div></td></tr>`).join('')}</tbody></table>` : '<div class="empty">No players yet. Add them one at a time or paste the whole roster.</div>'}</div>
@@ -2247,6 +2298,49 @@ function restPanel() {
 }
 function addPlayer(t, p) { t.roster = t.roster || []; t.roster.push(Object.assign({ id: rid(), num: '', first: '', last: '', gr: '', pos: '', active: true }, p)); }
 function splitName(n) { n = (n || '').trim(); const i = n.lastIndexOf(' '); return i > 0 ? { first: n.slice(0, i), last: n.slice(i + 1) } : { first: '', last: n }; }
+A.rside = d => { UI.rside = d.v || null; render(); };
+/* opponent rosters */
+function oppNames(t) {
+  const names = new Map(); gamesFor(t.id).filter(g => !g.sum && g.opp).forEach(g => names.set(okey(g.opp), g.opp));
+  Object.entries(t.opps || {}).forEach(([k, o]) => { if (!names.has(k)) names.set(k, o.name); }); return [...names.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+}
+function vOppRoster() {
+  const t = team(); const sp = SPORTS[UI.sport]; const list = oppNames(t);
+  if (!UI.ropp || !list.some(([k]) => k === UI.ropp)) UI.ropp = list.length ? list[0][0] : null;
+  const o = UI.ropp && (t.opps || {})[UI.ropp]; const nm = UI.ropp ? (list.find(([k]) => k === UI.ropp) || [])[1] : ''; const ros = o ? (o.roster || []).slice().sort((a, b) => num(a.num) - num(b.num)) : [];
+  const others = Object.values(DB.teams).filter(x => x.id !== t.id && x.sport === t.sport && x.opps && UI.ropp && x.opps[UI.ropp] && (x.opps[UI.ropp].roster || []).length);
+  let h = `<h1>${esc(sp.name)} opponent rosters <span class="muted" style="font-size:.6em">${esc(LEVELS[UI.level])} · ${esc(UI.season)}</span></h1>
+  <p class="muted small" style="margin-top:-6px">Add the other team’s players so box scores and live stat entry can show their names and stats. Opponents on your schedule are listed automatically.</p>
+  <section class="panel" style="margin-bottom:14px"><div class="row" style="gap:10px;align-items:flex-end;flex-wrap:wrap"><label style="flex:1;min-width:200px">Opponent<select data-c="roppick">${list.length ? list.map(([k, n]) => `<option value="${k}" ${k === UI.ropp ? 'selected' : ''}>${esc(n)}${(t.opps || {})[k] && (t.opps[k].roster || []).length ? ' · ' + t.opps[k].roster.length + ' players' : ''}</option>`).join('') : '<option value="">No opponents yet</option>'}</select></label>
+    <label style="flex:1;min-width:200px">Or add a team<input id="ropp_new" placeholder="e.g. Idalou"></label><button class="btn" data-a="roppnew">Add team</button></div></section>`;
+  if (!UI.ropp) return h + `<p class="muted">Add a game on the Schedule tab, or type a team name above.</p>`;
+  h += `<div class="panel scroll" style="padding:0">${ros.length ? `<table><thead><tr><th>#</th><th>Name</th><th>Class</th><th>Position</th><th></th></tr></thead><tbody>${ros.map(p => `<tr><td><b>${esc(p.num)}</b></td><td class="nm">${esc(p.first)} ${esc(p.last)}</td><td>${esc(p.gr || '')}</td><td>${esc(p.pos || '')}</td><td><div class="row" style="justify-content:flex-end;flex-wrap:nowrap"><button class="btn sm" data-a="opedit" data-id="${p.id}">Edit</button><button class="btn sm" data-a="opdel" data-id="${p.id}" aria-label="Remove player">✕</button></div></td></tr>`).join('')}</tbody></table>` : `<p class="muted" style="padding:14px 16px;margin:0">No ${esc(nm)} players yet. Add them below or paste a list.</p>`}</div>
+  <div class="grid g2" style="margin-top:16px"><section class="panel"><h3>Add ${esc(nm)} player</h3><div class="grid g2" style="gap:10px"><label>Jersey #<input id="op_num" inputmode="numeric"></label><label>Class<select id="op_gr"><option value="">—</option>${['Fr', 'So', 'Jr', 'Sr'].map(x => `<option>${x}</option>`).join('')}</select></label><label>First name<input id="op_first"></label><label>Last name<input id="op_last"></label><label style="grid-column:1/-1">Position<input id="op_pos"></label></div><div class="row" style="margin-top:10px"><button class="btn red" data-a="opadd">Add player</button></div></section>
+  <section class="panel"><h3>Paste ${esc(nm)} roster</h3><p class="small muted">One player per line: <b>number, name, grade, position</b>. Copy it from their MaxPreps or program page.</p><textarea id="oppaste" placeholder="4, Jordan Reyes, Sr, G&#10;22, Avery Cole, Jr, F"></textarea><div class="row" style="margin-top:8px"><button class="btn red" data-a="oppaste">Add these players</button></div>
+  ${others.length ? `<div class="fl">Copy from another year or level</div><div class="row">${others.map(x => `<button class="btn sm" data-a="opcopy" data-id="${x.id}">${esc(LEVELS[x.level])} · ${esc(x.season)} (${x.opps[UI.ropp].roster.length})</button>`).join('')}</div>` : ''}
+  ${ros.length ? `<div class="row" style="margin-top:14px"><button class="btn sm" data-a="opclear">Remove the whole ${esc(nm)} roster</button></div>` : ''}</section></div>`;
+  return h;
+}
+const oppObj = (t, k, name) => { t.opps = t.opps || {}; return t.opps[k] || (t.opps[k] = { name: name || k, roster: [] }); };
+const curOppName = () => { const t = team(); return (oppNames(t).find(([k]) => k === UI.ropp) || [])[1] || ''; };
+A.roppick = (d, el) => { UI.ropp = el.value || null; render(); };
+A.roppnew = () => { const n = ($('#ropp_new').value || '').trim(); if (!n) return toast('Type the team name'); const t = team(); oppObj(t, okey(n), n); UI.ropp = okey(n); saveTeam(t); render(); };
+A.opadd = () => { const v = k => $('#op_' + k).value.trim(); if (!v('last') && !v('first')) return toast('Enter a name'); const t = team(); const o = oppObj(t, UI.ropp, curOppName()); o.roster.push({ id: 'op' + rid(), num: v('num'), first: v('last') ? v('first') : '', last: v('last') || v('first'), gr: v('gr'), pos: v('pos'), active: true }); saveTeam(t); render(); setTimeout(() => $('#op_num') && $('#op_num').focus(), 0); };
+A.oppaste = () => {
+  const t = team(); const o = oppObj(t, UI.ropp, curOppName()); let n = 0;
+  $('#oppaste').value.split(/\n/).map(l => l.trim()).filter(Boolean).forEach(l => {
+    const p = l.split(/\t|,/).map(x => x.trim()); if (p.length < 2) return; const nm = splitName(p[1]);
+    const gr = (p[2] || '').replace(/^(\w)(\w).*/, (a, b, c) => b.toUpperCase() + c.toLowerCase()).replace(/^9.*|^Fre.*/i, 'Fr');
+    o.roster.push({ id: 'op' + rid(), num: p[0].replace('#', ''), first: nm.first, last: nm.last, gr: ['Fr', 'So', 'Jr', 'Sr'].includes(gr) ? gr : (p[2] || ''), pos: p.slice(3).join(', '), active: true }); n++;
+  });
+  saveTeam(t); toast(n + ' player' + (n === 1 ? '' : 's') + ' added'); render();
+};
+A.opcopy = d => { const src = DB.teams[d.id]; const t = team(); if (!src) return; const o = oppObj(t, UI.ropp, curOppName()); const have = new Set(o.roster.map(p => p.num + p.last)); let n = 0; (src.opps[UI.ropp].roster || []).forEach(p => { if (!have.has(p.num + p.last)) { o.roster.push(Object.assign({}, p, { id: 'op' + rid() })); n++; } }); saveTeam(t); toast(n + ' players copied'); render(); };
+A.opedit = d => { const o = (team().opps || {})[UI.ropp]; const p = o && o.roster.find(x => x.id === d.id); if (p) openModal({ type: 'opedit', p: clone(p) }); };
+MODALS.opedit = m => MODALS.pedit(m).replace('data-a="psave"', 'data-a="opsave"').replace('Edit player', 'Edit opponent player');
+A.opsave = () => { const t = team(); const p = t.opps[UI.ropp].roster.find(x => x.id === M.p.id); ['num', 'gr', 'first', 'last', 'pos'].forEach(k => { if (M[k] !== undefined) p[k] = String(M[k]).trim(); }); saveTeam(t); closeModal(); render(); };
+A.opdel = d => { const t = team(); const o = t.opps[UI.ropp]; const p = o.roster.find(x => x.id === d.id); ask('Remove ' + pname(p, 1) + '?', 'Stats already credited to them will show as the opponent team instead.', 'Remove', () => { o.roster = o.roster.filter(x => x.id !== d.id); saveTeam(t); render(); }); };
+A.opclear = () => { const t = team(); const nm = curOppName(); ask('Remove the whole ' + nm + ' roster?', 'Stats already credited to their players will show as the opponent team instead.', 'Remove roster', () => { delete t.opps[UI.ropp]; saveTeam(t); render(); }); };
 A.padd = () => { const v = k => $('#np_' + k).value.trim(); if (!v('last') && !v('first')) return toast('Enter a name'); const t = team(); addPlayer(t, { num: v('num'), first: v('first'), last: v('last') || v('first'), gr: v('gr'), pos: v('pos') }); if (!v('last')) t.roster[t.roster.length - 1].first = ''; saveTeam(t); render(); setTimeout(() => $('#np_num') && $('#np_num').focus(), 0); };
 A.rpaste = () => {
   const t = team(); let n = 0;
