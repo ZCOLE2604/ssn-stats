@@ -1011,7 +1011,7 @@ KN.bb = (() => {
     const grp = p => R.bonus === 'half' ? (p <= 2 ? 1 : 2) : Math.min(p, 4);
     const tm = { fouls: {}, ofouls: {}, pot: 0, scp: 0, pip: 0, big: 0, obig: 0, lc: 0, ties: 0, oto: 0, ttm: 0 };
     const op = { pts: 0, ft: 0, fg2: 0, fg3: 0, x1: 0, x2: 0, x3: 0, pf: 0, to: 0, miss: false, named: false };
-    const opl = {}; const OP = id => opl[id || 'TM'] || (opl[id || 'TM'] = { fgm2: 0, fga2: 0, fgm3: 0, fga3: 0, ftm: 0, fta: 0, pf: 0, to: 0 }); const opMark = e => { if (e.opid) op.named = true; return OP(e.opid); };
+    const opl = {}; const OP = id => opl[id || 'TM'] || (opl[id || 'TM'] = Object.fromEntries(RAW.map(k => [k, 0]))); const opMark = e => { if (e.opid) op.named = true; return OP(e.opid); };
     const shots = []; let us = 0, them = 0, on = [], lastT = null, ocUsed = false, fromTO = false, fromOR = false, lastSign = 0, maxP = 1;
     const score = (side, v, e) => {
       if (side === 'us') { us += v; on.forEach(id => P(id).pm += v); if (fromTO) tm.pot += v; if (fromOR) tm.scp += v; }
@@ -1040,6 +1040,7 @@ KN.bb = (() => {
         case 'ch': s.chg++; tm.oto++; fromTO = true; fromOR = false; break;
         case 'os': { op.pts += e.v; const o = opMark(e); if (e.v === 1) { op.ft++; o.ftm++; o.fta++; } else if (e.v === 2) { op.fg2++; o.fgm2++; o.fga2++; } else { op.fg3++; o.fgm3++; o.fga3++; } score('op', e.v, e); fromTO = fromOR = false; break; }
         case 'ox': { op.miss = true; const o = opMark(e); if (e.v === 1) { op.x1++; o.fta++; } else if (e.v === 2) { op.x2++; o.fga2++; } else { op.x3++; o.fga3++; } break; }
+        case 'oe': { const o = opMark(e); if (o[e.s] !== undefined) o[e.s]++; op.box = true; if (e.s === 'oreb') { op.oreb = (op.oreb || 0) + 1; } else if (e.s === 'dreb') { op.dreb = (op.dreb || 0) + 1; } break; }
         case 'of': tm.ofouls[grp(e.p)] = (tm.ofouls[grp(e.p)] || 0) + 1; op.pf++; opMark(e).pf++; break;
         case 'ot': tm.oto++; fromTO = true; fromOR = false; op.to++; opMark(e).to++; break;
         case 'oc': {
@@ -1085,16 +1086,21 @@ KN.bb = (() => {
     ox2: { lab: 'Opp 2 miss', fn: () => ({ k: 'ox', v: 2, opid: takeOsel() }) },
     ox3: { lab: 'Opp 3 miss', fn: () => ({ k: 'ox', v: 3, opid: takeOsel() }) },
     of: { lab: 'Opp foul', fn: () => ({ k: 'of', opid: takeOsel() }) },
-    ot: { lab: 'Opp turnover', fn: () => ({ k: 'ot', opid: takeOsel() }) }
+    ot: { lab: 'Opp turnover', fn: () => ({ k: 'ot', opid: takeOsel() }) },
+    oor: { lab: 'Opp off. rebound', fn: () => ({ k: 'oe', s: 'oreb', opid: takeOsel() }) },
+    odr: { lab: 'Opp def. rebound', fn: () => ({ k: 'oe', s: 'dreb', opid: takeOsel() }) },
+    oas: { lab: 'Opp assist', fn: () => ({ k: 'oe', s: 'ast', opid: takeOsel() }) },
+    ost: { lab: 'Opp steal', fn: () => ({ k: 'oe', s: 'stl', opid: takeOsel() }) },
+    obk: { lab: 'Opp block', fn: () => ({ k: 'oe', s: 'blk', opid: takeOsel() }) }
   };
   const DESC = { sh: e => (e.v === 3 ? '3PT ' : '2PT ') + (e.m ? '<b>made</b>' : 'missed') + (e.x != null ? ' (charted)' : ''), ft: e => 'Free throw ' + (e.m ? '<b>made</b>' : 'missed'), rb: e => (e.o ? 'Offensive' : 'Defensive') + ' rebound', as: () => 'Assist', st: () => 'Steal', bk: () => 'Block', to: () => 'Turnover', pf: () => 'Personal foul', tf: () => 'Technical foul', ch: () => 'Charge taken' };
   function desc(e, m) {
     const on = e.opid && oplabel(e.opid) ? ' — ' + esc(oplabel(e.opid)) : '';
-    if (e.k === 'os') return `Opponent +${e.v}${on}`; if (e.k === 'ox') return `Opponent ${e.v === 1 ? 'FT' : e.v + 'PT'} missed${on}`; if (e.k === 'of') return 'Opponent foul' + on; if (e.k === 'ot') return 'Opponent turnover' + on;
+    if (e.k === 'os') return `Opponent +${e.v}${on}`; if (e.k === 'ox') return `Opponent ${e.v === 1 ? 'FT' : e.v + 'PT'} missed${on}`; if (e.k === 'of') return 'Opponent foul' + on; if (e.k === 'oe') return 'Opponent ' + ({ oreb: 'offensive rebound', dreb: 'defensive rebound', ast: 'assist', stl: 'steal', blk: 'block' }[e.s] || e.s) + on; if (e.k === 'ot') return 'Opponent turnover' + on;
     if (e.k === 'oc') return 'On court: ' + (e.on || []).map(id => '#' + ((m[id] || {}).num ?? '?')).join(', ');
     return `${esc(plabel(m, e.pid))} — ${(DESC[e.k] || (() => e.k))(e)}`;
   }
-  const who = e => ['os', 'ox', 'of', 'ot'].includes(e.k) ? 'op' : 'us';
+  const who = e => ['os', 'ox', 'of', 'ot', 'oe'].includes(e.k) ? 'op' : 'us';
   function bonusTxt(n, R) { if (R.bonus === 'half') return n >= R.dbl ? 'DOUBLE BONUS' : n >= R.oneAndOne ? 'BONUS' : ''; return n >= R.bonusAt ? 'BONUS' : ''; }
   function board(g, b) {
     const R = rules(sportOf(g)); const gp = b.grp(g.cur.per); const uf = b.tm.fouls[gp] || 0, of = b.tm.ofouls[gp] || 0;
@@ -1124,7 +1130,7 @@ KN.bb = (() => {
     <div class="sect">Shooting</div><div class="pad">${sbtn('m2', '2PT ✓', 'make', 'q')}${sbtn('x2', '2PT ✗', 'miss', 'w')}${sbtn('m3', '3PT ✓', 'make', 'e')}${sbtn('x3', '3PT ✗', 'miss', 'r')}${sbtn('mf', 'FT ✓', 'make', 't')}${sbtn('xf', 'FT ✗', 'miss', 'y')}</div>
     <div class="sect">Other</div><div class="pad">${sbtn('or', 'Off reb', '', 'o')}${sbtn('dr', 'Def reb', '', 'd')}${sbtn('as', 'Assist', '', 'a')}${sbtn('st', 'Steal', '', 's')}${sbtn('bk', 'Block', '', 'b')}${sbtn('to', 'Turnover', '', 'v')}${sbtn('pf', 'Foul', 'r', 'f')}${sbtn('tf', 'Tech', '', 'g')}${sbtn('ch', 'Charge', '', 'c')}</div>
     <div class="sect">Team</div><div class="pad">${sbtn('tor', 'Team OREB')}${sbtn('tdr', 'Team DREB')}${sbtn('tto', 'Team TO')}</div>
-    <div class="sect">Opponent</div>${oppStrip(g)}<div class="pad">${sbtn('o2', 'Opp +2', 'blk', 'z')}${sbtn('o3', 'Opp +3', 'blk', 'x')}${sbtn('o1', 'Opp FT +1', 'blk', 'n')}${sbtn('ox2', 'Opp 2 ✗', 'blk')}${sbtn('ox3', 'Opp 3 ✗', 'blk')}${sbtn('ox1', 'Opp FT ✗', 'blk')}${sbtn('of', 'Opp foul', 'blk', 'p')}${sbtn('ot', 'Opp TO', 'blk', 'u')}</div><p class="small muted" style="margin:4px 0 0">Log opponent misses too if you want their shooting percentages.</p>
+    <div class="sect">Opponent</div>${oppStrip(g)}<div class="pad">${sbtn('o2', 'Opp +2', 'blk', 'z')}${sbtn('o3', 'Opp +3', 'blk', 'x')}${sbtn('o1', 'Opp FT +1', 'blk', 'n')}${sbtn('ox2', 'Opp 2 ✗', 'blk')}${sbtn('ox3', 'Opp 3 ✗', 'blk')}${sbtn('ox1', 'Opp FT ✗', 'blk')}${sbtn('oor', 'Opp OREB', 'blk')}${sbtn('odr', 'Opp DREB', 'blk')}${sbtn('oas', 'Opp AST', 'blk')}${sbtn('ost', 'Opp STL', 'blk')}${sbtn('obk', 'Opp BLK', 'blk')}${sbtn('ot', 'Opp TO', 'blk', 'u')}${sbtn('of', 'Opp foul', 'blk', 'p')}</div><p class="small muted" style="margin:4px 0 0">Log opponent misses too if you want their shooting percentages.</p>
     <div class="sect">Shot chart</div>${court(b.shots, m, true)}<p class="small muted">Charted shots pick 2 or 3 automatically from the spot (NFHS 19'9" arc) and feed paint points.</p></section>`;
     return left + center;
   }
@@ -1173,14 +1179,15 @@ KN.bb = (() => {
     if (b.pl.TM) h += `<tr><td class="nm">Team</td>${bc.map(c => `<td>${['REB', 'OR', 'DR', 'TO'].includes(c.lab) ? c.v(b.pl.TM) : ''}</td>`).join('')}</tr>`;
     h += `<tr class="tot"><td>Totals</td>${bc.map(c => `<td>${c.lab === 'MIN' || c.lab === '+/-' ? '' : c.v(T)}</td>`).join('')}</tr></tbody></table></div>`;
     h += `<p class="small muted">FG ${fpct(T.fgm2 + T.fgm3, fga)}% · 3PT ${fpct(T.fgm3, T.fga3)}% · FT ${fpct(T.ftm, T.fta)}% · eFG ${fga ? (100 * (T.fgm2 + 1.5 * T.fgm3) / fga).toFixed(1) : '—'}%</p>`;
-    if (b.op.named || b.op.miss) {
-      const oc = [['PTS', o => 2 * o.fgm2 + 3 * o.fgm3 + o.ftm], ['FG', o => ma(o.fgm2 + o.fgm3, o.fga2 + o.fga3)], ['FG%', o => pctS(o.fgm2 + o.fgm3, o.fga2 + o.fga3)], ['3PT', o => ma(o.fgm3, o.fga3)], ['3P%', o => pctS(o.fgm3, o.fga3)], ['FT', o => ma(o.ftm, o.fta)], ['FT%', o => pctS(o.ftm, o.fta)], ['PF', o => o.pf], ['TO', o => o.to]];
+    if (b.op.named || b.op.miss || b.op.box) {
+      const oc = bc.map(c => c.lab === 'MIN' || c.lab === '+/-' ? { lab: c.lab, v: () => '—' } : c);
       const oids = Object.keys(b.opl).filter(id => id !== 'TM').sort((x, y) => num((opPlayer(x) || {}).num) - num((opPlayer(y) || {}).num));
-      const OT = { fgm2: 0, fga2: 0, fgm3: 0, fga3: 0, ftm: 0, fta: 0, pf: 0, to: 0 }; Object.values(b.opl).forEach(o => Object.keys(OT).forEach(k => OT[k] += o[k]));
-      h += `<h3 style="margin:18px 0 8px">${esc(g.opp || 'Opponent')}</h3><div class="scroll"><table><thead><tr><th>Player</th>${oc.map(c => `<th>${c[0]}</th>`).join('')}</tr></thead><tbody>`
-        + oids.map(id => `<tr><td class="nm">${esc(oplabel(id) || '(removed player)')}</td>${oc.map(c => `<td>${c[1](b.opl[id])}</td>`).join('')}</tr>`).join('')
-        + (b.opl.TM ? `<tr><td class="nm">${oids.length ? 'Not credited' : 'Team'}</td>${oc.map(c => `<td>${c[1](b.opl.TM)}</td>`).join('')}</tr>` : '')
-        + `<tr class="tot"><td>Totals</td>${oc.map(c => `<td>${c[1](OT)}</td>`).join('')}</tr></tbody></table></div>`
+      const OT = Object.fromEntries(RAW.map(k => [k, 0])); Object.values(b.opl).forEach(o => RAW.forEach(k => OT[k] += o[k] || 0));
+      h += `<h3 style="margin:18px 0 8px">${esc(g.opp || 'Opponent')}</h3><div class="scroll"><table><thead><tr><th>Player</th>${oc.map(c => `<th>${c.lab}</th>`).join('')}</tr></thead><tbody>`
+        + oids.map(id => `<tr><td class="nm">${esc(oplabel(id) || '(removed player)')}</td>${oc.map(c => `<td>${c.v(b.opl[id])}</td>`).join('')}</tr>`).join('')
+        + (b.opl.TM ? `<tr><td class="nm">${oids.length ? 'Team / not credited' : 'Team'}</td>${oc.map(c => `<td>${c.v(b.opl.TM)}</td>`).join('')}</tr>` : '')
+        + `<tr class="tot"><td>Totals</td>${oc.map(c => `<td>${c.lab === 'MIN' || c.lab === '+/-' ? '' : c.v(OT)}</td>`).join('')}</tr></tbody></table></div>`
+        + (OT.fga2 + OT.fga3 + OT.fta ? `<p class="small muted">FG ${fpct(OT.fgm2 + OT.fgm3, OT.fga2 + OT.fga3)}% · 3PT ${fpct(OT.fgm3, OT.fga3)}% · FT ${fpct(OT.ftm, OT.fta)}% · eFG ${OT.fga2 + OT.fga3 ? (100 * (OT.fgm2 + 1.5 * OT.fgm3) / (OT.fga2 + OT.fga3)).toFixed(1) : '—'}%</p>` : '')
         + (b.op.miss ? '' : `<p class="small muted">Opponent percentages only count misses you log, so they show 100% until misses are entered.</p>`);
     }
     const fouls = Object.entries(b.tm.fouls).map(([k, v]) => (rules(sportOf(g)).bonus === 'half' ? 'H' : 'Q') + k + ': ' + v).join(' · ') || '—';
@@ -1188,7 +1195,7 @@ KN.bb = (() => {
       <div class="kv"><span>Points off turnovers*</span><b>${b.tm.pot}</b></div><div class="kv"><span>Second-chance points*</span><b>${b.tm.scp}</b></div><div class="kv"><span>Points in the paint (charted)</span><b>${b.tm.pip}</b></div>
       <div class="kv"><span>Largest lead</span><b>${b.tm.big}</b></div><div class="kv"><span>Opp largest lead</span><b>${b.tm.obig}</b></div><div class="kv"><span>Lead changes · ties</span><b>${b.tm.lc} · ${b.tm.ties}</b></div>
       <div class="kv"><span>Team fouls</span><b>${fouls}</b></div><p class="small muted">*Estimated from the order of entries (steals/opp turnovers and offensive rebounds before a score).</p></div>
-      <div class="panel"><h3>${esc(g.opp || 'Opponent')}</h3><div class="kv"><span>Points</span><b>${b.score.op}</b></div><div class="kv"><span>2PT FG · 3PT FG · FT made</span><b>${b.op.fg2} · ${b.op.fg3} · ${b.op.ft}</b></div>${b.op.miss ? `<div class="kv"><span>FG% · 3P% · FT%</span><b>${pctS(b.op.fg2 + b.op.fg3, b.op.fg2 + b.op.fg3 + b.op.x2 + b.op.x3)} · ${pctS(b.op.fg3, b.op.fg3 + b.op.x3)} · ${pctS(b.op.ft, b.op.ft + b.op.x1)}</b></div>` : ''}<div class="kv"><span>Turnovers forced</span><b>${b.tm.oto + T.stl - T.chg}</b></div><div class="kv"><span>Fouls</span><b>${sum(Object.values(b.tm.ofouls))}</b></div></div>
+      <div class="panel"><h3>${esc(g.opp || 'Opponent')}</h3><div class="kv"><span>Points</span><b>${b.score.op}</b></div>${b.op.box ? `<div class="kv"><span>Rebounds (off · def)</span><b>${(b.op.oreb || 0) + (b.op.dreb || 0)} (${b.op.oreb || 0} · ${b.op.dreb || 0})</b></div>` : ''}<div class="kv"><span>2PT FG · 3PT FG · FT made</span><b>${b.op.fg2} · ${b.op.fg3} · ${b.op.ft}</b></div>${b.op.miss ? `<div class="kv"><span>FG% · 3P% · FT%</span><b>${pctS(b.op.fg2 + b.op.fg3, b.op.fg2 + b.op.fg3 + b.op.x2 + b.op.x3)} · ${pctS(b.op.fg3, b.op.fg3 + b.op.x3)} · ${pctS(b.op.ft, b.op.ft + b.op.x1)}</b></div>` : ''}<div class="kv"><span>Turnovers forced</span><b>${b.tm.oto + T.stl - T.chg}</b></div><div class="kv"><span>Fouls</span><b>${sum(Object.values(b.tm.ofouls))}</b></div></div>
       <div class="panel"><h3>Shot chart</h3><label>Player<select data-c="bbfilter"><option value="">All players</option>${Object.keys(b.pl).filter(id => b.shots.some(s => s.pid === id)).map(id => `<option value="${id}" ${UI.shotF === id ? 'selected' : ''}>${esc(plabel(m, id))}</option>`).join('')}</select></label>${court(b.shots.filter(s => !UI.shotF || s.pid === UI.shotF), m, false)}<p class="small muted">● made ✕ missed</p></div></div>`;
     return h;
   }
