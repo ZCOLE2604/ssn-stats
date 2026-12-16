@@ -526,28 +526,65 @@ if (FB.on) {
   const teamLabel = tid => { const [sp, lv, se] = String(tid || '').split('_'); if (!SPORTS[sp]) return ''; return SPORTS[sp].name + (lv && lv !== 'V' ? ' ' + (LEVELS[lv] || lv) : '') + (se && +se ? ' ' + seasonName(+se) : ''); };
   const CFG_NAMES = { bug: 'scorebug design', anim: 'scorebug animations', ff: 'custom overlay', logo: 'SSN logo', rules: 'game rules', levels: 'JV/Freshman levels', hiddenSeasons: 'school years', seasons: 'school years', school: 'school info' };
   function deviceName() { const a = navigator.userAgent || ''; const d = /iPad|Macintosh.*Mobile/.test(a) || (/Macintosh/.test(a) && navigator.maxTouchPoints > 1) ? 'iPad' : /iPhone/.test(a) ? 'iPhone' : /Android/.test(a) ? 'Android' : /Windows/.test(a) ? 'Windows PC' : /Mac/.test(a) ? 'Mac' : 'Device'; return d + (UI.bugStream ? ' · scorebug link' : ''); }
+  /* ----- spell out exactly what changed ----- */
+  const LBL = { bug: 'Scorebug', anim: 'Scorebug animations', ff: 'Custom overlay', logo: 'SSN logo', rules: 'Game rules', levels: 'Levels', hiddenSeasons: 'Hidden school years', seasons: 'School years', school: 'School info', gfxs: 'Graphics', sp: 'Sponsor', perf: 'Top performers', style: 'style', bg: 'background', bgCustom: 'custom background', on: 'shown', name: 'name', label: 'label', pos: 'position', num: 'jersey #', first: 'first name', last: 'last name', gr: 'class', active: 'active', opp: 'Opponent', date: 'Date', time: 'Time', ha: 'Home/away', venue: 'Venue', dist: 'District game', round: 'Playoff round', status: 'Status', notes: 'Notes', oppN: 'Opponent batting order size', hm: 'Home team bats last', lu: 'Lineup', dfo: 'Defense', olu: 'Opponent batting order', dec: 'Pitching decisions', fx: 'effect', speed: 'speed', font: 'font', color: 'color', accent: 'accent color', pri: 'main color', sec: 'second color', preset: 'preset', mode: 'mode', x: 'left', y: 'top', w: 'width', h: 'height', size: 'size', show: 'shown' };
+  const VALS = { status: { sched: 'Scheduled', live: 'Live', final: 'Final' }, ha: { H: 'Home', A: 'Away', N: 'Neutral site' } };
+  const nice = k => LBL[k] || (/^\d+$/.test(k) ? '#' + (+k + 1) : String(k).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').toLowerCase());
+  const fmtV = v => { if (v === undefined || v === null || v === '') return '(blank)'; if (v === true) return 'on'; if (v === false) return 'off'; if (typeof v === 'object') return Array.isArray(v) ? v.length + ' items' : 'set'; const t = String(v); if (/^data:/.test(t)) return '(image)'; return t.length > 48 ? t.slice(0, 45) + '…' : t; };
+  function flatten(o, pre, out, d) { out = out || {}; if (o && typeof o === 'object' && d < 6) { const ks = Object.keys(o); if (Array.isArray(o) && o.length > 40) { out[pre] = '[' + o.length + ' items]'; return out; } if (!ks.length) out[pre] = ''; ks.forEach(k => { if (k !== 'u') flatten(o[k], pre ? pre + '.' + k : k, out, d + 1); }); } else out[pre] = o; return out; }
+  function objDiff(a, b, prefix) {
+    const A = flatten(a || {}, '', {}, 0), B = flatten(b || {}, '', {}, 0); const lines = [];
+    new Set([...Object.keys(A), ...Object.keys(B)]).forEach(k => { if (JSON.stringify(A[k]) === JSON.stringify(B[k])) return; const path = (prefix ? [prefix] : []).concat(k.split('.').map(nice)).join(' › '); const vm = VALS[k.split('.').pop()] || {}; const fv = v => vm[v] || fmtV(v); lines.push(`${path}: ${fv(A[k])} → ${fv(B[k])}`); });
+    return lines;
+  }
+  const plain = html => { const d = document.createElement('div'); d.innerHTML = String(html || ''); return d.textContent.replace(/\s+/g, ' ').trim(); };
+  function gameDiff(r, g) {
+    const out = []; if (!r) return out; const K = KN[kindOf(g)]; const m = pmap(g.team);
+    const evText = e => { let t = ''; try { t = plain(K.desc(e, m, g)); } catch (x) { t = e.k; } let when = ''; try { when = K.tlabel ? K.tlabel(e, g) : perLabel(g, e.p); } catch (x) { } return (when ? when + ' · ' : '') + t; };
+    const ra = new Map((r.ev || []).map(e => [e.i, e])), ga = new Map((g.ev || []).map(e => [e.i, e]));
+    ga.forEach((e, id) => { const o = ra.get(id); if (!o) out.push('Added: ' + evText(e)); else if (JSON.stringify(o) !== JSON.stringify(e)) out.push('Edited: ' + evText(o) + ' → ' + evText(e)); });
+    ra.forEach((e, id) => { if (!ga.has(id)) out.push('Removed: ' + evText(e)); });
+    const skip = ['ev', 'u', 'cur', 'id', 'team'];
+    const A = {}, B = {}; Object.keys(Object.assign({}, r, g)).filter(k => !skip.includes(k)).forEach(k => { A[k] = r[k]; B[k] = g[k]; });
+    ['lu', 'dfo', 'olu'].forEach(k => { if (JSON.stringify(A[k]) !== JSON.stringify(B[k])) { out.push(nice(k) + ' changed'); delete A[k]; delete B[k]; } });
+    return out.concat(objDiff(A, B));
+  }
+  function teamDiff(r, t) {
+    const out = []; if (!r) return out; const nm = p => '#' + (p.num || '?') + ' ' + [p.first, p.last].filter(Boolean).join(' ');
+    const rosDiff = (a, b, who) => { const am = new Map((a || []).map(p => [p.id, p])), bm = new Map((b || []).map(p => [p.id, p]));
+      bm.forEach((p, id) => { const o = am.get(id); if (!o) out.push(`${who}Added player ${nm(p)}`); else objDiff(o, p).forEach(l => out.push(`${who}${nm(p)} › ${l}`)); });
+      am.forEach((p, id) => { if (!bm.has(id)) out.push(`${who}Removed player ${nm(p)}`); }); };
+    rosDiff(r.roster, t.roster, '');
+    const ro = r.opps || {}, to = t.opps || {};
+    new Set([...Object.keys(ro), ...Object.keys(to)]).forEach(k => { const a = ro[k], b = to[k]; const n = (b || a).name || k;
+      if (!a) out.push(`Added opponent roster: ${n}`); else if (!b) out.push(`Removed opponent roster: ${n}`); else rosDiff(a.roster, b.roster, n + ' › '); });
+    const A = Object.assign({}, r), B = Object.assign({}, t); ['roster', 'opps', 'u', 'id'].forEach(k => { delete A[k]; delete B[k]; });
+    return out.concat(objDiff(A, B));
+  }
   function logDescribe(kind, obj) {
-    const k0 = kind + ':' + obj.id; const r = LOG.last[k0] || SYNC.remote[k0]; LOG.last[k0] = clone(obj);
+    const k0 = kind + ':' + obj.id; const r = LOG.last[k0] || SYNC.remote[k0]; LOG.last[k0] = clone(obj); let det = [];
+    try { det = kind === 'g' ? gameDiff(r, obj) : kind === 't' ? teamDiff(r || { roster: [] }, obj).filter(l => r || /player/.test(l)) : kind === 'c' && r ? objDiff(r, obj) : []; } catch (x) { det = []; }
     if (kind === 'g') {
       const sp = String(obj.team || '').split('_')[0];
       const what = obj.sum ? teamLabel(obj.team) + ' · season totals' : teamLabel(obj.team).replace(/ \d{4}-\d{2}$/, '') + ' ' + (obj.ha === 'A' ? 'at' : 'vs') + ' ' + (obj.opp || 'TBD') + (obj.date ? ' · ' + fmtDate(obj.date) : '');
       const act = !r ? 'Added game' : obj.del && !r.del ? 'Deleted game' : obj.status !== r.status ? (obj.status === 'live' ? 'Started game' : obj.status === 'final' ? 'Finished game' : 'Changed game status') : (obj.ev || []).length !== (r.ev || []).length ? 'Entered stats' : 'Edited game details';
-      return { sp, what, act, cat: 'game', key: k0 };
+      return { sp, what, act, cat: 'game', key: k0, det };
     }
-    if (kind === 't') return { sp: String(obj.id).split('_')[0], what: teamLabel(obj.id), act: !r ? 'Added team' : obj.del && !r.del ? 'Removed team' : 'Edited roster', cat: 'roster', key: k0 };
+    if (kind === 't') return { sp: String(obj.id).split('_')[0], what: teamLabel(obj.id), act: !r ? 'Added team' : obj.del && !r.del ? 'Removed team' : 'Edited roster', cat: 'roster', key: k0, det };
     if (kind === 'l') return { sp: '', what: obj.name || obj.id, act: !r ? 'Added opponent logo' : !obj.data ? 'Removed opponent logo' : 'Changed opponent logo', cat: 'scorebug', key: k0 };
     if (kind === 'c') {
       const keys = r ? Object.keys(Object.assign({}, obj, r)).filter(k => k !== 'u' && JSON.stringify(obj[k]) !== JSON.stringify(r[k])) : [];
       const names = [...new Set(keys.map(k => CFG_NAMES[k] || 'settings'))];
       const sb = keys.length && keys.every(k => ['bug', 'anim', 'ff', 'logo'].includes(k));
-      return { sp: '', what: names.length ? names.join(', ') : 'settings', act: sb ? 'Changed scorebug' : 'Changed settings', cat: sb ? 'scorebug' : 'settings', key: k0 + ':' + names.join(',') };
+      return { sp: '', what: names.length ? names.join(', ') : 'settings', act: sb ? 'Changed scorebug' : 'Changed settings', cat: sb ? 'scorebug' : 'settings', key: k0 + ':' + names.join(','), det };
     }
     return null;
   }
   function logAct(e) {
     if (!FB.user) return; const now = Date.now(); const key = e.act + '|' + (e.key || e.what); let p = LOG.pend[key];
     if (!p || now - p.t0 > 10 * 60e3) p = LOG.pend[key] = { id: now.toString(36) + rid(), t0: now, n: 0 };
-    p.n++; p.d = { t: now, t0: p.t0, email: lower(FB.user.email), act: e.act, what: e.what || '', sp: e.sp || '', cat: e.cat || '', n: p.n };
+    p.n++; if (e.det && e.det.length) p.det = (p.det || []).concat(e.det).slice(-80);
+    p.d = { t: now, t0: p.t0, email: lower(FB.user.email), act: e.act, what: e.what || '', sp: e.sp || '', cat: e.cat || '', n: p.n }; if (p.det) p.d.det = p.det;
     LOG.dirty.add(key); clearTimeout(LOG.timer); LOG.timer = setTimeout(logFlush, 2500);
   }
   function logFlush() { clearTimeout(LOG.timer); LOG.dirty.forEach(k => { const p = LOG.pend[k]; if (p) FB.fs.doc('log/' + p.id).set(p.d).catch(() => { }); }); LOG.dirty.clear(); }
@@ -591,17 +628,22 @@ if (FB.on) {
       rows.forEach(r => {
         if (dayKey(r.t) !== day) { day = dayKey(r.t); h += `<div class="loghd" style="padding:12px 16px 6px;font-weight:800;font-size:13px;color:var(--muted);text-transform:none">${esc(dayName(r.t))}</div>`; }
         const span = r.n > 1 && r.t0 && r.t - r.t0 > 60e3 ? tm(r.t0) + '–' + tm(r.t) : tm(r.t);
-        const txt = [r.email, r.act, r.what, r.sp && SPORTS[r.sp] ? SPORTS[r.sp].name : ''].join(' ').toLowerCase();
+        const txt = [r.email, r.act, r.what, r.sp && SPORTS[r.sp] ? SPORTS[r.sp].name : '', (r.det || []).join(' ')].join(' ').toLowerCase();
         h += `<div class="logrow" data-s="${esc(txt)}" style="display:grid;grid-template-columns:110px minmax(0,1fr);gap:12px;padding:9px 16px;border-top:1px solid var(--line)">
           <div class="small muted" style="white-space:nowrap">${esc(span)}</div>
           <div style="min-width:0"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${CAT_COL[r.cat] || '#888'};margin-right:6px"></span><b>${esc(r.act)}</b>${r.n > 1 ? ` <span class="tag">${r.n} changes</span>` : ''}
-          <div style="overflow-wrap:anywhere">${esc(r.what || '')}</div><div class="small muted" style="overflow-wrap:anywhere">${esc(r.email)}</div></div></div>`;
+          <div style="overflow-wrap:anywhere">${esc(r.what || '')}</div><div class="small muted" style="overflow-wrap:anywhere">${esc(r.email)}</div>${logDet(r.det)}</div></div>`;
       });
       h += `</div></section>`;
       if (LOG.list.length >= LOG.lim) h += `<div style="text-align:center;margin:12px 0"><button class="btn" data-a="logmore">Show older entries</button></div>`;
     }
     setTimeout(logWire, 0);
     return h;
+  }
+  function logDet(det) {
+    if (!det || !det.length) return '';
+    const li = l => `<li style="overflow-wrap:anywhere">${esc(l)}</li>`; const top = det.slice(0, 3);
+    return `<ul class="logdet">${top.map(li).join('')}</ul>${det.length > 3 ? `<details class="logmore"><summary>Show all ${det.length} changes</summary><ul class="logdet">${det.slice(3).map(li).join('')}</ul></details>` : ''}`;
   }
   function logWire() {
     [['logWho', 'who'], ['logCat', 'cat'], ['logSp', 'sp']].forEach(([id, k]) => { const el = $('#' + id); if (el) el.onchange = () => { LOG.f[k] = el.value; render(); }; });
@@ -611,7 +653,7 @@ if (FB.on) {
   A.logcsv = () => {
     const q = (LOG.q || '').trim().toLowerCase(); const rows = logRows().filter(r => !q || [r.email, r.act, r.what].join(' ').toLowerCase().includes(q));
     const c = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-    const csv = ['Date,Start time,End time,Person,Action,Details,Sport,Changes', ...rows.map(r => [new Date(r.t).toLocaleDateString(), tm(r.t0 || r.t), tm(r.t), r.email, r.act, r.what, r.sp && SPORTS[r.sp] ? SPORTS[r.sp].name : '', r.n || 1].map(c).join(','))].join('\n');
+    const csv = ['Date,Start time,End time,Person,Action,About,Sport,Changes,What changed', ...rows.map(r => [new Date(r.t).toLocaleDateString(), tm(r.t0 || r.t), tm(r.t), r.email, r.act, r.what, r.sp && SPORTS[r.sp] ? SPORTS[r.sp].name : '', r.n || 1, (r.det || []).join(' | ')].map(c).join(','))].join('\n');
     saveFile('SSN activity log ' + todayStr() + '.csv', csv, 'text/csv');
   };
   A.logclear = () => openModal({ type: 'confirm', title: 'Clear old log entries?', msg: 'Deletes entries older than 90 days for everyone. This can’t be undone. Download a CSV first if you want a copy.', yes: 'Delete old entries', danger: true, fn: async () => {
@@ -706,7 +748,7 @@ if (FB.on) {
   }
   new MutationObserver(() => applyLocks()).observe(document.documentElement, { childList: true, subtree: true });
   window.SSN_APPLYLOCKS = applyLocks;
-  { const st = document.createElement('style'); st.textContent = '.staffLocked{opacity:.4!important;cursor:not-allowed!important;pointer-events:none!important;filter:grayscale(1)}#viewOnlyBar{display:flex;align-items:center;gap:12px;margin:0 0 14px;padding:10px 14px;border-radius:10px;background:var(--panel,#161616);border:1px solid var(--line,#333);border-left:5px solid var(--red,#C8102E);font-size:14px;line-height:1.35}@media(max-width:600px){#viewOnlyBar{flex-wrap:wrap}}'; document.head.appendChild(st); }
+  { const st = document.createElement('style'); st.textContent = '.staffLocked{opacity:.4!important;cursor:not-allowed!important;pointer-events:none!important;filter:grayscale(1)}.logdet{margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.4;color:var(--ink)}.logdet li{margin:2px 0}.logmore summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--red,#C8102E);margin-top:4px}#viewOnlyBar{display:flex;align-items:center;gap:12px;margin:0 0 14px;padding:10px 14px;border-radius:10px;background:var(--panel,#161616);border:1px solid var(--line,#333);border-left:5px solid var(--red,#C8102E);font-size:14px;line-height:1.35}@media(max-width:600px){#viewOnlyBar{flex-wrap:wrap}}'; document.head.appendChild(st); }
   document.addEventListener('pointerdown', ctlGuard, true);
   document.addEventListener('focusin', ctlGuard, true);
   document.addEventListener('keydown', e => { if (editCtl(e.target)) ctlGuard(e); }, true);
